@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.1.0 - Tautan Pengaturan
+
+### Baru
+
+- **Bagikan pengaturan:** tombol **Salin tautan** di layar setup menyalin URL berisi seed, peta, ukuran, gaya, jumlah bot, kesulitan, bangsa, dan doktrin.
+- **Setup dari tautan:** membuka tautan pengaturan langsung menampilkan layar setup dengan nilai yang sama.
+- **Validasi tautan:** nilai yang tidak dikenal diabaikan, jumlah bot dibatasi 1–15, dan seed dibersihkan menjadi maksimal 9 digit.
+
+### Pengujian
+
+- Tes unit untuk parsing, sanitasi, dan bolak-balik query pengaturan.
+
 ## 2.0.0 - Ekonomi, Bangunan & Nuklir
 
 ### Baru

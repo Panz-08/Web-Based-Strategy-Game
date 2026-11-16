@@ -9,12 +9,15 @@ import { GuestLobby, HostLobby, MAX_HUMANS, buildSetup, cleanName, playerCap } f
 import { createGuest, createHost, normalizeCode } from './net/transport.js';
 import { PALETTE } from './core/types.js';
 import { sfx } from './ui/audio.js';
+import { hasSetupParams, parseSetupParams, setupQuery } from './ui/setuplink.js';
 const $ = (id) => document.getElementById(id);
 const defaults = { bots: 7, difficulty: 'normal', size: 'medium', style: 'continent', seed: '', map: 'world', nation: -1, doctrine: 'balanced' };
 const optsSingle = { ...defaults };
 const optsMulti = { ...defaults, bots: 5 };
 let playerName = '';
 let netMode = 'online';
+const initialParams = new URLSearchParams(location.search);
+const hasSharedSetup = hasSetupParams(initialParams);
 try {
     playerName = localStorage.getItem('panz-name') ?? '';
     const saved = JSON.parse(localStorage.getItem('panz-opts') ?? 'null');
@@ -24,6 +27,9 @@ try {
 catch {
     /* abaikan */
 }
+// Tautan berbagi menang atas pengaturan tersimpan agar hasilnya sama di semua perangkat.
+if (hasSharedSetup)
+    Object.assign(optsSingle, parseSetupParams(initialParams, defaults));
 function save() {
     try {
         localStorage.setItem('panz-name', playerName);
@@ -439,6 +445,18 @@ function wire() {
             toast('Kode ruang: ' + code, 'info');
         }
     });
+    $('copySetup').addEventListener('click', async () => {
+        const url = new URL(location.href);
+        url.search = setupQuery(optsSingle);
+        url.hash = '';
+        try {
+            await navigator.clipboard.writeText(url.href);
+            toast('Tautan pengaturan disalin', 'good');
+        }
+        catch {
+            toast('Tautan: ' + url.href, 'info');
+        }
+    });
     $('lobbyStart').addEventListener('click', () => {
         if (!hostLobby)
             return;
@@ -458,10 +476,9 @@ function wire() {
         show('multi');
     });
     // Tautan undangan: ?join=KODE&mode=local|online
-    const q = new URLSearchParams(location.search);
-    const jc = q.get('join');
+    const jc = initialParams.get('join');
     if (jc) {
-        netMode = q.get('mode') === 'local' ? 'local' : 'online';
+        netMode = initialParams.get('mode') === 'local' ? 'local' : 'online';
         $('netMode').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.v === netMode));
         $('joinCode').value = normalizeCode(jc);
         updateNetHint();
@@ -476,8 +493,15 @@ document.addEventListener('visibilitychange', () => {
         saveSingle();
 });
 window.addEventListener('pagehide', saveSingle);
-if (!new URLSearchParams(location.search).get('join'))
-    show('menu');
+if (!initialParams.get('join')) {
+    if (hasSharedSetup) {
+        mountOpts($('setupOpts'), optsSingle, 1);
+        show('setup');
+    }
+    else {
+        show('menu');
+    }
+}
 startDemo();
 // Untuk debugging & tes otomatis.
 window.__panz = { game, get driver() { return game.driver; } };

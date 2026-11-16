@@ -14,6 +14,7 @@ import { createGuest, createHost, normalizeCode } from './net/transport.ts';
 import type { NetMode } from './net/transport.ts';
 import { PALETTE } from './core/types.ts';
 import { sfx } from './ui/audio.ts';
+import { hasSetupParams, parseSetupParams, setupQuery } from './ui/setuplink.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -35,6 +36,9 @@ const optsMulti: Opts = { ...defaults, bots: 5 };
 let playerName = '';
 let netMode: NetMode = 'online';
 
+const initialParams = new URLSearchParams(location.search);
+const hasSharedSetup = hasSetupParams(initialParams);
+
 try {
   playerName = localStorage.getItem('panz-name') ?? '';
   const saved = JSON.parse(localStorage.getItem('panz-opts') ?? 'null');
@@ -42,6 +46,9 @@ try {
 } catch {
   /* abaikan */
 }
+
+// Tautan berbagi menang atas pengaturan tersimpan agar hasilnya sama di semua perangkat.
+if (hasSharedSetup) Object.assign(optsSingle, parseSetupParams(initialParams, defaults));
 
 function save(): void {
   try {
@@ -469,6 +476,17 @@ function wire(): void {
       toast('Kode ruang: ' + code, 'info');
     }
   });
+  $('copySetup').addEventListener('click', async () => {
+    const url = new URL(location.href);
+    url.search = setupQuery(optsSingle);
+    url.hash = '';
+    try {
+      await navigator.clipboard.writeText(url.href);
+      toast('Tautan pengaturan disalin', 'good');
+    } catch {
+      toast('Tautan: ' + url.href, 'info');
+    }
+  });
   $('lobbyStart').addEventListener('click', () => {
     if (!hostLobby) return;
     const o = toMatch(optsMulti);
@@ -487,10 +505,9 @@ function wire(): void {
   });
 
   // Tautan undangan: ?join=KODE&mode=local|online
-  const q = new URLSearchParams(location.search);
-  const jc = q.get('join');
+  const jc = initialParams.get('join');
   if (jc) {
-    netMode = q.get('mode') === 'local' ? 'local' : 'online';
+    netMode = initialParams.get('mode') === 'local' ? 'local' : 'online';
     $('netMode').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.v === netMode));
     $<HTMLInputElement>('joinCode').value = normalizeCode(jc);
     updateNetHint();
@@ -505,7 +522,14 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) saveSingle();
 });
 window.addEventListener('pagehide', saveSingle);
-if (!new URLSearchParams(location.search).get('join')) show('menu');
+if (!initialParams.get('join')) {
+  if (hasSharedSetup) {
+    mountOpts($('setupOpts'), optsSingle, 1);
+    show('setup');
+  } else {
+    show('menu');
+  }
+}
 startDemo();
 
 // Untuk debugging & tes otomatis.

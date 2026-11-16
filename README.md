@@ -20,6 +20,7 @@ Kamu bisa bermain sendiri melawan bot dengan beberapa tingkat kesulitan atau mem
 - **Pilihan negara:** pilih berbagai negara dan kerajaan dengan posisi awal yang berbeda.
 - **Single-player:** bermain melawan 1–15 bot dengan tingkat kesulitan Mudah, Normal, atau Sulit.
 - **Simpan & lanjutkan:** progres single-player disimpan otomatis tiap 15 detik, saat tab disembunyikan, dan saat halaman ditutup. Tombol **Lanjutkan permainan** muncul di menu utama.
+- **Tautan pengaturan:** bagikan seed, peta, jumlah bot, kesulitan, dan doktrin lewat satu tautan; teman yang membukanya langsung mendapat setup yang sama.
 - **Multiplayer online:** bermain hingga 4 pemain manusia, dengan dukungan bot. Koneksi menggunakan PeerJS/WebRTC (P2P).
 - **Multiplayer lokal:** menghubungkan dua tab browser pada perangkat yang sama melalui BroadcastChannel.
 - **Diplomasi:** deklarasi perang, tawaran damai, pakta non-agresi, aliansi, negara boneka, dan menyerah.
@@ -121,6 +122,16 @@ Tekan **T** untuk membuka menu diplomasi.
 | Esc | Membuka menu. |
 
 Di perangkat mobile, gunakan satu jari untuk menggeser peta, dua jari untuk zoom, dan ketuk wilayah untuk berinteraksi. Tampilan mendukung orientasi potret maupun lanskap.
+
+### Bagikan pengaturan
+
+Di layar **Lawan bot**, tombol **Salin tautan** menyalin URL yang memuat seed, peta, ukuran, gaya, jumlah bot, kesulitan, bangsa, dan doktrin pilihanmu. Contoh:
+
+```text
+https://panz-08.github.io/Web-Based-Strategy-Game/?bots=9&difficulty=hard&map=random&doctrine=naval&size=large&style=highland&seed=424242
+```
+
+Membuka tautan tersebut langsung menampilkan layar setup dengan nilai yang sama, sehingga dua pemain bisa membandingkan hasil dari peta dan seed identik. Nilai yang tidak valid diabaikan, dan tautan undangan multiplayer (`?join=KODE`) tetap diproses seperti biasa.
 
 ## Menjalankan di Komputer
 
