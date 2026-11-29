@@ -17,6 +17,13 @@ export const F_PORT = 6;
 export const F_SILO = 7;
 export const F_SAM = 8;
 export const BUILD_KINDS = ['city', 'factory', 'port', 'silo', 'sam'];
+export const TECHS = [
+    { id: 'farming', label: 'Pertanian Intensif', blurb: '+20% pendapatan emas.', cost: 120, icon: 'TANI' },
+    { id: 'conscription', label: 'Wajib Militer', blurb: '+12% batas pasukan.', cost: 140, icon: 'MIL' },
+    { id: 'industry', label: 'Industrialisasi', blurb: 'Biaya bangunan -12%.', cost: 160, icon: 'INDU' },
+    { id: 'logistics', label: 'Logistik', blurb: 'Pemulihan moral +50%; kerugian moral saat kehilangan wilayah -25%.', cost: 150, icon: 'LOGI' },
+    { id: 'rocketry', label: 'Roket', blurb: 'Biaya nuklir -25% dan pendinginan nuklir -30%.', cost: 220, icon: 'ROKET' },
+];
 /** Biaya & efek bangunan. Biaya aktual = gold + per * jumlah bangunan sejenis. */
 export const BUILD_DEFS = {
     city: {
