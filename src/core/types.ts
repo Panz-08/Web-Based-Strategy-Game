@@ -31,6 +31,25 @@ export type Doctrine = 'balanced' | 'militarist' | 'industrialist' | 'naval' | '
 export type BuildKind = 'city' | 'factory' | 'port' | 'silo' | 'sam';
 export const BUILD_KINDS: BuildKind[] = ['city', 'factory', 'port', 'silo', 'sam'];
 
+/** Teknologi riset permanen. Efeknya diterapkan di simulasi (sim.ts). */
+export type TechId = 'farming' | 'conscription' | 'industry' | 'logistics' | 'rocketry';
+
+export interface TechDef {
+  id: TechId;
+  label: string;
+  blurb: string;
+  cost: number;
+  icon?: string;
+}
+
+export const TECHS: TechDef[] = [
+  { id: 'farming', label: 'Pertanian Intensif', blurb: '+20% pendapatan emas.', cost: 120, icon: 'TANI' },
+  { id: 'conscription', label: 'Wajib Militer', blurb: '+12% batas pasukan.', cost: 140, icon: 'MIL' },
+  { id: 'industry', label: 'Industrialisasi', blurb: 'Biaya bangunan -12%.', cost: 160, icon: 'INDU' },
+  { id: 'logistics', label: 'Logistik', blurb: 'Pemulihan moral +50%; kerugian moral saat kehilangan wilayah -25%.', cost: 150, icon: 'LOGI' },
+  { id: 'rocketry', label: 'Roket', blurb: 'Biaya nuklir -25% dan pendinginan nuklir -30%.', cost: 220, icon: 'ROKET' },
+];
+
 export interface BuildDef {
   kind: BuildKind;
   label: string;
@@ -128,6 +147,7 @@ export type Command =
   | { t: 'atk'; p: number; idx: number; pct: number; wide: boolean }
   | { t: 'fort'; p: number; idx: number }
   | { t: 'build'; p: number; idx: number; kind: BuildKind }
+  | { t: 'tech'; p: number; tech: TechId }
   | { t: 'nuke'; p: number; idx: number }
   | { t: 'gift'; p: number; target: number; amount: number }
   | { t: 'blitz'; p: number }
@@ -177,6 +197,7 @@ export interface Player {
   kind: 'human' | 'bot';
   difficulty: Difficulty;
   doctrine: Doctrine;
+  techs: TechId[];
   alive: boolean;
   troops: number;
   cells: number;
@@ -281,6 +302,7 @@ export type GameEvent =
   | { k: 'vote-start'; leader: number }
   | { k: 'vote-end'; leader: number; result: 'end' | 'continue' | 'cancel' }
   | { k: 'fort-built'; owner: number; idx: number }
+  | { k: 'tech'; owner: number; tech: TechId }
   | { k: 'built'; owner: number; idx: number; kind: BuildKind }
   | { k: 'build-lost'; victim: number; by: number; idx: number; kind: BuildKind; destroyed: boolean }
   | { k: 'nuke-launch'; by: number; target: number; idx: number }

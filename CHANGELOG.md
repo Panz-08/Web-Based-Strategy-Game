@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.2.0 - Riset & Teknologi
+
+### Baru
+
+- **Lima teknologi permanen:** Pertanian Intensif (+20% emas), Wajib Militer (+12% batas pasukan), Industrialisasi (biaya bangunan -12%), Logistik (pemulihan moral +50%, kerugian moral -25%), dan Roket (biaya nuklir -25%, pendinginan -30%).
+- **Panel Riset:** tombol HUD **Riset** dan pintasan **R**, daftar biaya/efek, status "Sudah diteliti", serta indikator **Riset n/5** di kartu statistik.
+- **Perintah & event baru:** `tech` untuk multiplayer beserta event riset yang masuk feed permainan.
+- **Bot riset:** bot membeli teknologi sesuai watak (perang, pembangunan, diplomasi, atau seimbang) dengan jeda agar ekonomi tidak habis.
+- **Simpan & lanjutkan:** teknologi ikut tersimpan, dipulihkan, dan dihitung dalam checksum deterministik. Save lama tanpa data teknologi tetap dapat dimuat.
+
+### Pengujian
+
+- Tes riset: pemotongan emas, penambahan teknologi, penolakan riset ganda/emas kurang, dan event.
+- Tes efek: pendapatan emas, batas pasukan, biaya bangunan, biaya/pendinginan nuklir, serta pemulihan moral.
+- Tes save/restore mempertahankan teknologi dan tetap deterministik, termasuk fallback untuk save lama.
+
 ## 2.1.0 - Tautan Pengaturan
 
 ### Baru

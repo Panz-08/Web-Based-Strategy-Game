@@ -2,7 +2,7 @@
 // Mekanik khas: Garis Depan (multi-front), Ibu Kota & wilayah terputus, Benteng, tambang, Blitz & Perisai.
 import { hash2 } from './rng.js';
 import { buildMap } from './mapgen.js';
-import { BUILD_DEFS, F_CAPITAL, F_CITY, F_FACTORY, F_FORT, F_MINE, F_NONE, F_PORT, F_SAM, F_SILO, MAX_NATIONS, OFFER_KINDS, REBEL_NAMES, T_WATER, TPS } from './types.js';
+import { BUILD_DEFS, F_CAPITAL, F_CITY, F_FACTORY, F_FORT, F_MINE, F_NONE, F_PORT, F_SAM, F_SILO, MAX_NATIONS, OFFER_KINDS, REBEL_NAMES, TECHS, T_WATER, TPS } from './types.js';
 export const CFG = {
     startTroops: 150,
     capBase: 150,
@@ -211,6 +211,7 @@ export class Sim {
                 kind: ps.kind,
                 difficulty: ps.difficulty ?? 'normal',
                 doctrine,
+                techs: [],
                 alive: true,
                 troops: CFG.startTroops + (doctrine === 'militarist' ? 30 : 0),
                 cells: 0,
@@ -304,7 +305,8 @@ export class Sim {
             if (!p.alive)
                 continue;
             // Otoritas negara hanya sebesar wilayah yang tersambung ke ibu kota.
-            const capMul = p.doctrine === 'populist' ? 1.15 : p.doctrine === 'balanced' ? 1.05 : p.doctrine === 'militarist' ? 1.05 : 1;
+            const capMul = (p.doctrine === 'populist' ? 1.15 : p.doctrine === 'balanced' ? 1.05 : p.doctrine === 'militarist' ? 1.05 : 1) *
+                (p.techs.includes('conscription') ? 1.12 : 1);
             p.cap = (CFG.capBase + CFG.capPerCell * p.linkedCells + CFG.cityCap * p.cities) * capMul;
             const shaken = (this.tick < p.shakenUntil ? CFG.shakenIncome : 1) * (CFG.moraleIncome + (1 - CFG.moraleIncome) * p.morale);
             const base = (CFG.baseIncome * p.linkedCells + CFG.mineIncome * p.linkedMines) * shaken;
@@ -315,6 +317,7 @@ export class Sim {
                 p.troops -= (p.troops - p.cap) * 0.02;
             // Emas: pendapatan dari wilayah, tambang, dan bangunan. Moral rendah mengurangi pemasukan.
             const goldMul = (p.doctrine === 'industrialist' ? 1.25 : p.doctrine === 'balanced' ? 1.1 : p.doctrine === 'populist' ? 1.05 : 1) *
+                (p.techs.includes('farming') ? 1.2 : 1) *
                 (CFG.goldMorale + (1 - CFG.goldMorale) * p.morale) *
                 (this.tick < p.shakenUntil ? 0.5 : 1);
             p.goldIncome =
@@ -416,6 +419,8 @@ export class Sim {
             }
             case 'build':
                 return this.cmdBuild(p, c.idx | 0, c.kind);
+            case 'tech':
+                return this.cmdTech(p, c.tech);
             case 'nuke':
                 return this.cmdNuke(p, c.idx | 0);
             case 'gift':
@@ -490,7 +495,7 @@ export class Sim {
     }
     buildCost(p, kind) {
         const d = BUILD_DEFS[kind];
-        const mul = p.doctrine === 'industrialist' ? 0.85 : 1;
+        const mul = (p.doctrine === 'industrialist' ? 0.85 : 1) * (p.techs.includes('industry') ? 0.88 : 1);
         return Math.floor((d.gold + d.per * this.builtCount(p.id, kind)) * mul);
     }
     /** Alasan bangunan tidak bisa didirikan ('' = bisa). */
@@ -573,8 +578,38 @@ export class Sim {
         }
     }
     /** Nuklir: validasi, peluncuran, dan resolusi ledakan. */
-    nukeCost() {
-        return CFG.nukeCost;
+    nukeCost(p) {
+        return Math.floor(CFG.nukeCost * (p && p.techs.includes('rocketry') ? 0.75 : 1));
+    }
+    /** Pendinginan antar peluncuran nuklir (tick). */
+    nukeCd(p) {
+        return Math.floor(CFG.nukeCd * (p && p.techs.includes('rocketry') ? 0.7 : 1));
+    }
+    // ---------------------------------------------------------------- riset teknologi
+    researchCost(tech) {
+        const def = TECHS.find((t) => t.id === tech);
+        return def ? def.cost : 0;
+    }
+    /** Alasan riset tidak bisa dilakukan ('' = boleh). */
+    researchError(p, tech) {
+        const def = TECHS.find((t) => t.id === tech);
+        if (!def)
+            return 'Teknologi tidak dikenal';
+        if (p.techs.includes(tech))
+            return 'Teknologi ini sudah diteliti';
+        if (p.gold < def.cost)
+            return `Emas kurang (butuh ${def.cost})`;
+        return '';
+    }
+    cmdTech(p, tech) {
+        const err = this.researchError(p, tech);
+        if (err)
+            return this.toast(p.id, err);
+        const def = TECHS.find((t) => t.id === tech);
+        p.gold -= def.cost;
+        p.techs.push(tech);
+        this.events.push({ k: 'tech', owner: p.id, tech });
+        this.toast(p.id, `Riset selesai: ${def.label}`);
     }
     readySilo(pid, idx) {
         const R2 = CFG.nukeRange * CFG.nukeRange;
@@ -610,8 +645,9 @@ export class Sim {
             return 'Butuh Silo Rudal yang sudah selesai';
         if (this.tick < p.nukeReady)
             return `Silo masih mendingin (${Math.ceil((p.nukeReady - this.tick) / TPS)} dtk)`;
-        if (p.gold < CFG.nukeCost)
-            return `Emas kurang (butuh ${CFG.nukeCost})`;
+        const cost = this.nukeCost(p);
+        if (p.gold < cost)
+            return `Emas kurang (butuh ${cost})`;
         if (!this.readySilo(p.id, idx))
             return `Di luar jangkauan silo (maks ${CFG.nukeRange} sel)`;
         const ow = this.owner[idx];
@@ -624,8 +660,8 @@ export class Sim {
         if (err)
             return this.toast(p.id, err);
         const silo = this.readySilo(p.id, idx);
-        p.gold -= CFG.nukeCost;
-        p.nukeReady = this.tick + CFG.nukeCd;
+        p.gold -= this.nukeCost(p);
+        p.nukeReady = this.tick + this.nukeCd(p);
         p.nukesFired++;
         this.nukes.push({ id: this.nextNukeId++, owner: p.id, from: silo.idx, target: idx, launch: this.tick, arrive: this.tick + CFG.nukeFlight });
         this.events.push({ k: 'nuke-launch', by: p.id, target: this.owner[idx], idx });
@@ -722,7 +758,7 @@ export class Sim {
         }
         if (def && def.alive && hit > 0) {
             def.troops *= Math.max(0.3, 1 - 0.035 * Math.min(24, hit));
-            def.morale = Math.max(CFG.moraleMin, def.morale - CFG.nukeMorale);
+            def.morale = Math.max(CFG.moraleMin, def.morale - this.moraleLoss(def, CFG.nukeMorale));
             def.lossAt = this.tick;
         }
         this.events.push({ k: 'nuke', by: att.id, target: defId, idx: n.target, cells: hit, victim: defId });
@@ -883,6 +919,10 @@ export class Sim {
         }
         return false;
     }
+    /** Kerugian moral; Logistik menguranginya 25%. */
+    moraleLoss(p, amount) {
+        return p.techs.includes('logistics') ? amount * 0.75 : amount;
+    }
     capture(att, def, c, cost) {
         const wasLinked = this.linked[c] === 1;
         const f = this.feat[c];
@@ -925,7 +965,7 @@ export class Sim {
             loss += CFG.moraleFort;
         else if (bkind === 'city')
             loss += CFG.moraleCity;
-        def.morale = Math.max(CFG.moraleMin, def.morale - loss);
+        def.morale = Math.max(CFG.moraleMin, def.morale - this.moraleLoss(def, loss));
         if (f === F_MINE) {
             def.mines--;
             if (wasLinked)
@@ -1731,7 +1771,8 @@ export class Sim {
             if (!p.alive)
                 continue;
             if (t - p.lossAt > CFG.moraleCalm && cut[id] * 4 <= p.cells) {
-                p.morale = Math.min(1, p.morale + CFG.moraleRegen * (p.doctrine === 'diplomat' ? 1.5 : 1));
+                const regen = CFG.moraleRegen * (p.doctrine === 'diplomat' ? 1.5 : 1) * (p.techs.includes('logistics') ? 1.5 : 1);
+                p.morale = Math.min(1, p.morale + regen);
             }
         }
         // Blok terputus: terlalu kecil -> ditinggalkan; cukup besar -> memberontak jadi negara baru.
@@ -1827,6 +1868,7 @@ export class Sim {
             kind: 'bot',
             difficulty: 'normal',
             doctrine: 'balanced',
+            techs: [],
             alive: true,
             troops: Math.max(CFG.rebelMinTroops, take),
             cells: comp.length,
@@ -1888,7 +1930,7 @@ export class Sim {
             if (this.owner[f.idx] === id)
                 f.owner = id;
         this.relocateCapital(reb);
-        parent.morale = Math.max(CFG.moraleMin, parent.morale - CFG.revoltMorale);
+        parent.morale = Math.max(CFG.moraleMin, parent.morale - this.moraleLoss(parent, CFG.revoltMorale));
         parent.lossAt = t;
         this.setRel(parent.id, id, 'war');
         this.events.push({ k: 'revolt', parent: parent.id, rebel: id, idx: reb.capital, cells: comp.length });
@@ -1912,7 +1954,7 @@ export class Sim {
             this.changedAt[c] = this.tick;
         }
         pl.cells -= comp.length;
-        pl.morale = Math.max(CFG.moraleMin, pl.morale - 0.03);
+        pl.morale = Math.max(CFG.moraleMin, pl.morale - this.moraleLoss(pl, 0.03));
         this.events.push({ k: 'abandon', owner: pl.id, cells: comp.length });
         if (pl.cells <= 0)
             this.kill(pl, 0);
@@ -2016,6 +2058,11 @@ export class Sim {
             h = Math.imul(h ^ Math.floor(p.gold * 10), 16777619);
             h = Math.imul(h ^ (p.cities * 7 + p.factories * 11 + p.ports * 13 + p.silos * 17 + p.sams * 19), 16777619);
             h = Math.imul(h ^ p.nukeReady, 16777619);
+            let techMask = 0;
+            for (let k = 0; k < TECHS.length; k++)
+                if (p.techs.includes(TECHS[k].id))
+                    techMask |= 1 << k;
+            h = Math.imul(h ^ techMask, 16777619);
         }
         for (const b of this.buildings)
             h = Math.imul(h ^ (b.idx * 31 + b.owner * 8191 + BUILD_DEFS[b.kind].feat * 131 + b.readyAt), 16777619);
@@ -2047,7 +2094,7 @@ export class Sim {
             tick: this.tick,
             owner: b64(this.owner),
             feat: b64(this.feat),
-            players: this.players.slice(1).map((p) => ({ ...p })),
+            players: this.players.slice(1).map((p) => ({ ...p, techs: [...p.techs] })),
             offensives: this.offensives.map((o) => ({ ...o })),
             forts: this.forts.map((f) => ({ ...f })),
             buildings: this.buildings.map((b) => ({ ...b })),
@@ -2082,6 +2129,7 @@ export class Sim {
             ...s.players.map((p) => ({
                 ...p,
                 doctrine: p.doctrine ?? 'balanced',
+                techs: (p.techs ?? []).filter((t) => TECHS.some((d) => d.id === t)),
                 gold: p.gold ?? CFG.goldStart,
                 goldIncome: p.goldIncome ?? 0,
                 cities: p.cities ?? 0,

@@ -2,8 +2,8 @@
 import { Rng } from './rng.ts';
 import { CFG } from './sim.ts';
 import type { Sim } from './sim.ts';
-import { F_NONE, T_WATER } from './types.ts';
-import type { BuildKind, Command, Difficulty, Offer, OfferKind, Player, Trait } from './types.ts';
+import { F_NONE, T_WATER, TECHS } from './types.ts';
+import type { BuildKind, Command, Difficulty, Offer, OfferKind, Player, TechId, Trait } from './types.ts';
 
 interface Profile {
   interval: number;
@@ -37,11 +37,14 @@ export class Bot {
   private nextShip = 0;
   private nextBuild = 0;
   private nextNuke = 0;
+  private nextTech = 0;
+  private trait: Trait;
   private warMul = 1; // pengali skor menyerang negara lain
   private expMul = 1; // pengali skor ekspansi ke lahan netral
 
   constructor(id: number, difficulty: Difficulty, seed: number, trait: Trait = 'bal') {
     this.id = id;
+    this.trait = trait;
     this.rng = new Rng(seed ^ (id * 7919));
     // Watak bangsa: sedikit membedakan perilaku bot agar permainan terasa beragam.
     const prof: Profile = { ...PROFILES[difficulty], accept: { ...PROFILES[difficulty].accept } };
@@ -66,6 +69,7 @@ export class Bot {
     this.nextShip = 250 + this.rng.int(300);
     this.nextBuild = 90 + this.rng.int(160);
     this.nextNuke = 500 + this.rng.int(500);
+    this.nextTech = 420 + this.rng.int(420);
   }
 
   think(sim: Sim): Command[] {
@@ -79,6 +83,7 @@ export class Bot {
     const out: Command[] = replies;
     this.diplomacy(sim, p, out);
     this.economy(sim, p, out);
+    this.research(sim, p, out);
     this.strategicStrike(sim, p, out);
 
     // Ancaman: ada yang menyerang kita?
@@ -230,6 +235,41 @@ export class Bot {
     this.nextBuild = sim.tick + 40;
   }
 
+  // ------------------------------------------------------------------ riset
+  /** Riset sesuai watak; jeda panjang agar emas tidak habis dan tidak spam perintah. */
+  private research(sim: Sim, p: Player, out: Command[]): void {
+    if (sim.tick < this.nextTech) return;
+    const order: Record<Trait, TechId[]> = {
+      war: ['conscription', 'rocketry', 'logistics', 'industry', 'farming'],
+      build: ['industry', 'farming', 'logistics', 'conscription', 'rocketry'],
+      dip: ['logistics', 'farming', 'industry', 'conscription', 'rocketry'],
+      bal: [],
+    };
+    let pick: TechId | null = null;
+    if (this.trait === 'bal') {
+      let cheapest = Infinity;
+      for (const def of TECHS) {
+        if (p.techs.includes(def.id) || def.cost >= cheapest) continue;
+        cheapest = def.cost;
+        pick = def.id;
+      }
+    } else {
+      for (const tech of order[this.trait]) {
+        if (p.techs.includes(tech)) continue;
+        if (p.gold >= sim.researchCost(tech) + 50) {
+          pick = tech;
+          break;
+        }
+      }
+    }
+    if (!pick || p.gold < sim.researchCost(pick) + 50) {
+      this.nextTech = sim.tick + 180 + this.rng.int(180);
+      return;
+    }
+    out.push({ t: 'tech', p: p.id, tech: pick });
+    this.nextTech = sim.tick + 700 + this.rng.int(600);
+  }
+
   private findBuildCell(sim: Sim, p: Player, kind: BuildKind): number {
     if (kind === 'port') {
       const coast = sim.ownedCoast(p.id);
@@ -274,7 +314,7 @@ export class Bot {
   /** Nuklir ibu kota musuh (atau sel musuh mana pun) bila silo siap. */
   private strategicStrike(sim: Sim, p: Player, out: Command[]): void {
     if (!this.prof.abilities || p.silos < 1 || sim.tick < p.nukeReady || sim.tick < this.nextNuke) return;
-    if (p.gold < CFG.nukeCost + 30) return;
+    if (p.gold < sim.nukeCost(p) + 30) return;
     const enemies = sim.enemiesOf(p.id);
     if (!enemies.length) return;
     let target = -1;

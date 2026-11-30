@@ -4,7 +4,8 @@ import { Sim } from '../core/sim.ts';
 import type { SimState } from '../core/sim.ts';
 import { TPS } from '../core/types.ts';
 import { BUILD_KINDS, OFFER_KINDS } from '../core/types.ts';
-import type { BuildKind, Command, MatchSetup, OfferKind } from '../core/types.ts';
+import type { BuildKind, Command, MatchSetup, OfferKind, TechId } from '../core/types.ts';
+import { TECHS } from '../core/types.ts';
 import type { GuestTransport, HostTransport, Msg } from './transport.ts';
 
 const STEP_MS = 1000 / TPS;
@@ -44,6 +45,10 @@ function cleanCommand(c: unknown, pid: number): Command | null {
       const idx = num(o.idx);
       if (Number.isNaN(idx) || !BUILD_KINDS.includes(o.kind as BuildKind)) return null;
       return { t: 'build', p: pid, idx: Math.floor(idx), kind: o.kind as BuildKind };
+    }
+    case 'tech': {
+      if (!TECHS.some((d) => d.id === o.tech)) return null;
+      return { t: 'tech', p: pid, tech: o.tech as TechId };
     }
     case 'nuke': {
       const idx = num(o.idx);

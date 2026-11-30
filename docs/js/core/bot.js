@@ -1,7 +1,7 @@
 // AI bot. Hanya dijalankan oleh host/single-player; perintahnya disiarkan seperti perintah pemain biasa.
 import { Rng } from './rng.js';
 import { CFG } from './sim.js';
-import { F_NONE, T_WATER } from './types.js';
+import { F_NONE, T_WATER, TECHS } from './types.js';
 const PROFILES = {
     easy: { interval: 55, pctMin: 0.2, pctMax: 0.9, maxFronts: 2, minAfford: 3, forts: 0, abilities: 0, hunt: false, reckless: true, reserve: 0.02, maxWars: 1, diplo: 420, accept: { peace: 0.8, nap: 0.7, alliance: 0.5 }, shipEvery: 0 },
     normal: { interval: 26, pctMin: 0.4, pctMax: 0.7, maxFronts: 3, minAfford: 10, forts: 1, abilities: 0.5, hunt: false, reckless: false, reserve: 0.08, maxWars: 2, diplo: 320, accept: { peace: 0.6, nap: 0.5, alliance: 0.35 }, shipEvery: 380 },
@@ -16,10 +16,13 @@ export class Bot {
     nextShip = 0;
     nextBuild = 0;
     nextNuke = 0;
+    nextTech = 0;
+    trait;
     warMul = 1; // pengali skor menyerang negara lain
     expMul = 1; // pengali skor ekspansi ke lahan netral
     constructor(id, difficulty, seed, trait = 'bal') {
         this.id = id;
+        this.trait = trait;
         this.rng = new Rng(seed ^ (id * 7919));
         // Watak bangsa: sedikit membedakan perilaku bot agar permainan terasa beragam.
         const prof = { ...PROFILES[difficulty], accept: { ...PROFILES[difficulty].accept } };
@@ -46,6 +49,7 @@ export class Bot {
         this.nextShip = 250 + this.rng.int(300);
         this.nextBuild = 90 + this.rng.int(160);
         this.nextNuke = 500 + this.rng.int(500);
+        this.nextTech = 420 + this.rng.int(420);
     }
     think(sim) {
         const p = sim.players[this.id];
@@ -62,6 +66,7 @@ export class Bot {
         const out = replies;
         this.diplomacy(sim, p, out);
         this.economy(sim, p, out);
+        this.research(sim, p, out);
         this.strategicStrike(sim, p, out);
         // Ancaman: ada yang menyerang kita?
         let incoming = 0;
@@ -238,6 +243,44 @@ export class Bot {
         }
         this.nextBuild = sim.tick + 40;
     }
+    // ------------------------------------------------------------------ riset
+    /** Riset sesuai watak; jeda panjang agar emas tidak habis dan tidak spam perintah. */
+    research(sim, p, out) {
+        if (sim.tick < this.nextTech)
+            return;
+        const order = {
+            war: ['conscription', 'rocketry', 'logistics', 'industry', 'farming'],
+            build: ['industry', 'farming', 'logistics', 'conscription', 'rocketry'],
+            dip: ['logistics', 'farming', 'industry', 'conscription', 'rocketry'],
+            bal: [],
+        };
+        let pick = null;
+        if (this.trait === 'bal') {
+            let cheapest = Infinity;
+            for (const def of TECHS) {
+                if (p.techs.includes(def.id) || def.cost >= cheapest)
+                    continue;
+                cheapest = def.cost;
+                pick = def.id;
+            }
+        }
+        else {
+            for (const tech of order[this.trait]) {
+                if (p.techs.includes(tech))
+                    continue;
+                if (p.gold >= sim.researchCost(tech) + 50) {
+                    pick = tech;
+                    break;
+                }
+            }
+        }
+        if (!pick || p.gold < sim.researchCost(pick) + 50) {
+            this.nextTech = sim.tick + 180 + this.rng.int(180);
+            return;
+        }
+        out.push({ t: 'tech', p: p.id, tech: pick });
+        this.nextTech = sim.tick + 700 + this.rng.int(600);
+    }
     findBuildCell(sim, p, kind) {
         if (kind === 'port') {
             const coast = sim.ownedCoast(p.id);
@@ -289,7 +332,7 @@ export class Bot {
     strategicStrike(sim, p, out) {
         if (!this.prof.abilities || p.silos < 1 || sim.tick < p.nukeReady || sim.tick < this.nextNuke)
             return;
-        if (p.gold < CFG.nukeCost + 30)
+        if (p.gold < sim.nukeCost(p) + 30)
             return;
         const enemies = sim.enemiesOf(p.id);
         if (!enemies.length)

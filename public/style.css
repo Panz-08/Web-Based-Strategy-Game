@@ -1406,6 +1406,7 @@ input[type='range'] {
   font-variant-numeric: tabular-nums;
 }
 #btnBuild.on,
+#btnTech.on,
 #btnNuke.on {
   box-shadow: 0 0 0 2px var(--gold) inset;
   background: rgba(255, 211, 92, 0.2);
@@ -1413,7 +1414,8 @@ input[type='range'] {
 #btnNuke {
   color: #ffb4a8;
 }
-#buildPanel {
+#buildPanel,
+#techPanel {
   position: absolute;
   left: 12px;
   bottom: 96px;
@@ -1423,20 +1425,24 @@ input[type='range'] {
   padding: 10px 12px;
   z-index: 18;
 }
-#buildPanel header {
+#buildPanel header,
+#techPanel header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 8px;
 }
-#buildPanel header .ghost {
+#buildPanel header .ghost,
+#techPanel header .ghost {
   padding: 2px 8px;
 }
-#buildList {
+#buildList,
+#techList {
   display: grid;
   gap: 6px;
 }
-#buildPanel .bhint {
+#buildPanel .bhint,
+#techPanel .bhint {
   margin: 8px 0 0;
   font-size: 11.5px;
   color: var(--dim);
@@ -1516,6 +1522,27 @@ input[type='range'] {
 .b-factory {
   color: #c7d2d8 !important;
 }
+.tcard.done {
+  border-color: rgba(142, 230, 160, 0.6);
+}
+.tcard.done .bmeta small {
+  color: #8ee6a0;
+}
+.t-farming {
+  color: #ffd35c !important;
+}
+.t-conscription {
+  color: #ffb4a8 !important;
+}
+.t-industry {
+  color: #c7d2d8 !important;
+}
+.t-logistics {
+  color: #8ee6e6 !important;
+}
+.t-rocketry {
+  color: #ff9f7a !important;
+}
 #tip {
   position: fixed;
   z-index: 30;
@@ -1538,7 +1565,8 @@ input[type='range'] {
   color: #8ee6a0;
 }
 @media (max-width: 720px), (max-height: 520px) {
-  #buildPanel {
+  #buildPanel,
+  #techPanel {
     left: 8px;
     right: 8px;
     width: auto;

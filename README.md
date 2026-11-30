@@ -29,6 +29,7 @@ Kamu bisa bermain sendiri melawan bot dengan beberapa tingkat kesulitan atau mem
 - **Nuklir & radiasi:** luncurkan rudal dari Silo untuk menghancurkan wilayah musuh; radiasi memblokir serangan dan pendaratan selama 90 detik.
 - **Pertahanan udara:** SAM dapat menembak jatuh nuklir yang memasuki radiusnya, dengan waktu pendinginan.
 - **Doktrin bangsa:** pilih Seimbang, Militaris, Industrialis, Maritim, Diplomat, atau Populis di awal permainan.
+- **Riset teknologi:** lima teknologi permanen untuk meningkatkan ekonomi, batas pasukan, bangunan, moral, atau kekuatan nuklir.
 - **Ekonomi dan moral:** wilayah yang terhubung ke ibu kota menghasilkan pendapatan. Kehilangan wilayah dan jatuhnya ibu kota dapat memengaruhi moral.
 - **Revolusi:** wilayah yang terlalu lama terputus dari ibu kota dapat memberontak dan membentuk negara baru.
 - **Pertahanan dan kemampuan khusus:** bangun benteng, kirim kapal, gunakan Blitz, dan aktifkan Perisai.
@@ -61,6 +62,20 @@ Tekan **G** untuk membuka panel bangun, pilih bangunan, lalu ketuk sel wilayahmu
 Bangunan membutuhkan waktu untuk selesai. **Kota, pabrik, dan pelabuhan** berpindah tangan bila selnya direbut. **Silo, SAM, dan bangunan yang belum selesai** dihancurkan saat selnya jatuh ke musuh. Jumlah bangunan dibatasi per jenis.
 
 Emas dihasilkan dari wilayah terhubung, tambang, kota, pabrik, dan pelabuhan. Moral rendah atau ibu kota yang runtuh menekan pemasukan emas.
+
+### Riset & Teknologi
+
+Tekan **R** untuk membuka panel riset. Setiap teknologi dibeli sekali dengan emas dan efeknya permanen sampai akhir pertandingan.
+
+| Teknologi | Biaya | Efek |
+| --- | --- | --- |
+| Pertanian Intensif | 120 emas | +20% pendapatan emas. |
+| Wajib Militer | 140 emas | +12% batas pasukan. |
+| Industrialisasi | 160 emas | Biaya bangunan -12%. |
+| Logistik | 150 emas | Pemulihan moral +50%; kerugian moral saat kehilangan wilayah -25%. |
+| Roket | 220 emas | Biaya nuklir -25%; pendinginan nuklir -30%. |
+
+Efek riset digabung secara multiplikatif dengan doktrin bangsa. Kartu statistik menampilkan jumlah teknologi yang sudah dimiliki (mis. **Riset 2/5**), dan bot juga membeli teknologi sesuai wataknya.
 
 ### Nuklir, Radiasi & SAM
 
@@ -109,6 +124,7 @@ Tekan **T** untuk membuka menu diplomasi.
 | X | Menarik mundur seluruh serangan. |
 | B | Membangun benteng. |
 | G | Membuka panel bangun (kota, pabrik, pelabuhan, silo, SAM). |
+| R | Membuka panel riset teknologi. |
 | N | Mengaktifkan mode nuklir. |
 | V | Mengirim kapal menuju pantai lain. |
 | Q | Mengaktifkan Blitz. |
@@ -256,7 +272,7 @@ npm run balance
 ```
 
 - `npm run typecheck` memeriksa tipe TypeScript.
-- `npm test` menjalankan pengujian simulasi, ekonomi/bangunan/nuklir, diplomasi, peta, dan jaringan.
+- `npm test` menjalankan pengujian simulasi, ekonomi/bangunan/nuklir, riset teknologi, diplomasi, peta, dan jaringan.
 - `npm run balance` menjalankan simulasi bot vs bot untuk membantu memeriksa keseimbangan permainan.
 
 ## Deployment

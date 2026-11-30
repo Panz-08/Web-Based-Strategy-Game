@@ -3,6 +3,7 @@ import { Bot } from '../core/bot.js';
 import { Sim } from '../core/sim.js';
 import { TPS } from '../core/types.js';
 import { BUILD_KINDS, OFFER_KINDS } from '../core/types.js';
+import { TECHS } from '../core/types.js';
 const STEP_MS = 1000 / TPS;
 const MAX_STEPS_PER_UPDATE = 200;
 function cleanCommand(c, pid) {
@@ -29,6 +30,11 @@ function cleanCommand(c, pid) {
             if (Number.isNaN(idx) || !BUILD_KINDS.includes(o.kind))
                 return null;
             return { t: 'build', p: pid, idx: Math.floor(idx), kind: o.kind };
+        }
+        case 'tech': {
+            if (!TECHS.some((d) => d.id === o.tech))
+                return null;
+            return { t: 'tech', p: pid, tech: o.tech };
         }
         case 'nuke': {
             const idx = num(o.idx);

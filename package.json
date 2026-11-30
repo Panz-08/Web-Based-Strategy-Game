@@ -1,7 +1,7 @@
 {
   "name": "panz-dominion",
-  "version": "2.1.0",
-  "description": "Panz Dominion - game strategi teritori 2D real-time dengan ekonomi emas, bangunan, nuklir, dan doktrin (vs Bot & multiplayer P2P). Dibuat oleh panz-08.",
+  "version": "2.2.0",
+  "description": "Panz Dominion - game strategi teritori 2D real-time dengan ekonomi emas, bangunan, nuklir, riset teknologi, dan doktrin (vs Bot & multiplayer P2P). Dibuat oleh panz-08.",
   "type": "module",
   "private": true,
   "author": "panz-08",
