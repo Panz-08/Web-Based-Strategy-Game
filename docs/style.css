@@ -765,18 +765,43 @@ body.playing #credit {
   width: 332px;
   max-height: calc(100vh - 190px);
   overflow: auto;
-  padding: 10px 12px 12px;
+  overscroll-behavior: contain;
+  padding: 0 12px 12px;
   z-index: 6;
 }
 #diplo header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  margin: 0 -12px 4px;
+  padding: 8px 12px;
   font-size: 15px;
+  background: var(--panel-solid);
+  border-bottom: 1px solid var(--line);
+  border-radius: 11px 11px 0 0;
 }
 #diplo header button {
   padding: 2px 9px;
   font-size: 13px;
+}
+#diplo .grab {
+  display: none;
+}
+.scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 10, 14, 0.55);
+  backdrop-filter: blur(2px);
+  z-index: 24;
+}
+@media (min-width: 721px) and (min-height: 521px) {
+  .scrim {
+    display: none !important;
+  }
 }
 #diplo button {
   padding: 4px 9px;
@@ -1307,6 +1332,37 @@ input[type='range'] {
     width: auto;
     max-height: 66dvh;
     z-index: 25;
+    border-radius: 14px;
+  }
+  #diplo header {
+    min-height: 50px;
+    padding-top: 17px;
+    touch-action: none;
+    cursor: grab;
+  }
+  #diplo header:active {
+    cursor: grabbing;
+  }
+  #diplo .grab {
+    display: block;
+    position: absolute;
+    top: 7px;
+    left: 50%;
+    width: 38px;
+    height: 4px;
+    margin-left: -19px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.28);
+  }
+  #diplo header button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    font-size: 18px;
+    line-height: 1;
   }
   #toasts {
     top: calc(max(8px, env(safe-area-inset-top)) + 96px);
@@ -1406,6 +1462,7 @@ input[type='range'] {
   font-variant-numeric: tabular-nums;
 }
 #btnBuild.on,
+#btnTech.on,
 #btnNuke.on {
   box-shadow: 0 0 0 2px var(--gold) inset;
   background: rgba(255, 211, 92, 0.2);
@@ -1413,7 +1470,8 @@ input[type='range'] {
 #btnNuke {
   color: #ffb4a8;
 }
-#buildPanel {
+#buildPanel,
+#techPanel {
   position: absolute;
   left: 12px;
   bottom: 96px;
@@ -1423,20 +1481,31 @@ input[type='range'] {
   padding: 10px 12px;
   z-index: 18;
 }
-#buildPanel header {
+#buildPanel header,
+#techPanel header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
+  margin: -10px -12px 8px;
+  padding: 8px 12px;
+  background: var(--panel-solid);
+  border-bottom: 1px solid var(--line);
+  border-radius: 11px 11px 0 0;
 }
-#buildPanel header .ghost {
+#buildPanel header .ghost,
+#techPanel header .ghost {
   padding: 2px 8px;
 }
-#buildList {
+#buildList,
+#techList {
   display: grid;
   gap: 6px;
 }
-#buildPanel .bhint {
+#buildPanel .bhint,
+#techPanel .bhint {
   margin: 8px 0 0;
   font-size: 11.5px;
   color: var(--dim);
@@ -1516,6 +1585,27 @@ input[type='range'] {
 .b-factory {
   color: #c7d2d8 !important;
 }
+.tcard.done {
+  border-color: rgba(142, 230, 160, 0.6);
+}
+.tcard.done .bmeta small {
+  color: #8ee6a0;
+}
+.t-farming {
+  color: #ffd35c !important;
+}
+.t-conscription {
+  color: #ffb4a8 !important;
+}
+.t-industry {
+  color: #c7d2d8 !important;
+}
+.t-logistics {
+  color: #8ee6e6 !important;
+}
+.t-rocketry {
+  color: #ff9f7a !important;
+}
 #tip {
   position: fixed;
   z-index: 30;
@@ -1538,13 +1628,28 @@ input[type='range'] {
   color: #8ee6a0;
 }
 @media (max-width: 720px), (max-height: 520px) {
-  #buildPanel {
+  #buildPanel,
+  #techPanel {
     left: 8px;
     right: 8px;
     width: auto;
     bottom: calc(max(8px, env(safe-area-inset-bottom)) + 168px);
     max-height: 46vh;
     z-index: 24;
+  }
+  #buildPanel header,
+  #techPanel header {
+    min-height: 48px;
+  }
+  #buildPanel header .ghost,
+  #techPanel header .ghost {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    font-size: 18px;
   }
 }
 @media (max-width: 480px) {

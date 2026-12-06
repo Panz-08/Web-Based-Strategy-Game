@@ -1,5 +1,52 @@
 # Changelog
 
+## 2.2.2 - Ibu Kota Pindah ke Wilayah Utama
+
+### Perbaikan
+
+- **Wilayah tidak lagi mendadak terputus setelah ibu kota direbut:** ibu kota baru sekarang selalu dipilih di komponen wilayah **terbesar** (termasuk pulau yang tersambung jalur pelayaran), bukan sel yang kebetulan paling dekat titik tengah. Sebelumnya ibu kota bisa mendarat di kantong kecil sehingga seluruh wilayah utama tiba-tiba dianggap terputus, kehilangan pendapatan, dan berisiko memberontak.
+- **Ibu kota yang terkurung bangunan:** bila seluruh komponen terbesar sudah penuh bangunan, satu sel terdekat dibersihkan agar ibu kota baru tetap bisa berdiri.
+- **Umur keterputusan tidak diwarisi:** sel yang baru direbut langsung mengatur ulang `cutAge`, sehingga wilayah yang berpindah tangan tidak bisa langsung memberontak atau ditinggalkan karena riwayat pemilik lama.
+
+### Pengujian
+
+- Tes regresi baru (`tests/connectivity.test.mjs`): ibu kota baru tidak boleh mendarat di pulau kecil di tengah cincin wilayah, dan harus berada di komponen terbesar walau ada beberapa kantong.
+- Simulasi bot jangka panjang di 7 seed: 268 relokasi ibu kota, **0** relokasi ke komponen yang bukan terbesar.
+- `npm run typecheck`, `npm test`, dan `npm run build` lulus.
+
+## 2.2.1 - Panel Diplomasi Ramah HP
+
+### Perbaikan
+
+- **Tutup panel diplomasi jauh lebih mudah di HP:** ketuk area di luar panel (scrim gelap), geser header ke bawah, tekan **Esc**, atau tombol **✕** yang kini lebih besar (44×44 px).
+- **Header panel diplomasi lengket (sticky):** tombol tutup selalu terlihat walau daftar negara di-scroll panjang.
+- **Panel tidak lagi menutupi dock tanpa jalan keluar:** dock tetap di belakang scrim dan bisa diakses lagi setelah panel ditutup.
+- **Panel bangun & riset** juga memakai header lengket dengan tombol tutup besar di layar sentuh.
+- **Tumpang-tindih panel dirapikan:** membuka Bangun, Riset, Benteng, Kapal, atau Nuklir otomatis menutup panel diplomasi (dan sebaliknya).
+- **Menu HP & kartu statistik** menutup otomatis saat mengetuk area lain, sehingga tidak ada panel yang tertinggal terbuka.
+- Ketukan di peta saat panel diplomasi terbuka hanya menutup panel, tidak ikut memicu serangan.
+
+### Pengujian
+
+- Diverifikasi di Firefox headless ukuran layar HP (390×844): scrim, tombol tutup 44×44, header sticky saat scroll, gestur geser bawah, Esc, dan ketuk peta di desktop.
+- `npm run typecheck`, `npm test` (63 tes), dan `npm run build` lulus.
+
+## 2.2.0 - Riset & Teknologi
+
+### Baru
+
+- **Lima teknologi permanen:** Pertanian Intensif (+20% emas), Wajib Militer (+12% batas pasukan), Industrialisasi (biaya bangunan -12%), Logistik (pemulihan moral +50%, kerugian moral -25%), dan Roket (biaya nuklir -25%, pendinginan -30%).
+- **Panel Riset:** tombol HUD **Riset** dan pintasan **R**, daftar biaya/efek, status "Sudah diteliti", serta indikator **Riset n/5** di kartu statistik.
+- **Perintah & event baru:** `tech` untuk multiplayer beserta event riset yang masuk feed permainan.
+- **Bot riset:** bot membeli teknologi sesuai watak (perang, pembangunan, diplomasi, atau seimbang) dengan jeda agar ekonomi tidak habis.
+- **Simpan & lanjutkan:** teknologi ikut tersimpan, dipulihkan, dan dihitung dalam checksum deterministik. Save lama tanpa data teknologi tetap dapat dimuat.
+
+### Pengujian
+
+- Tes riset: pemotongan emas, penambahan teknologi, penolakan riset ganda/emas kurang, dan event.
+- Tes efek: pendapatan emas, batas pasukan, biaya bangunan, biaya/pendinginan nuklir, serta pemulihan moral.
+- Tes save/restore mempertahankan teknologi dan tetap deterministik, termasuk fallback untuk save lama.
+
 ## 2.1.0 - Tautan Pengaturan
 
 ### Baru

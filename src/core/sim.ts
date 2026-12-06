@@ -3,7 +3,7 @@
 import { hash2 } from './rng.ts';
 import { buildMap } from './mapgen.ts';
 import type { GameMap } from './mapgen.ts';
-import { BUILD_DEFS, F_CAPITAL, F_CITY, F_FACTORY, F_FORT, F_MINE, F_NONE, F_PORT, F_SAM, F_SILO, MAX_NATIONS, OFFER_KINDS, REBEL_NAMES, T_WATER, TPS } from './types.ts';
+import { BUILD_DEFS, F_CAPITAL, F_CITY, F_FACTORY, F_FORT, F_MINE, F_NONE, F_PORT, F_SAM, F_SILO, MAX_NATIONS, OFFER_KINDS, REBEL_NAMES, TECHS, T_WATER, TPS } from './types.ts';
 import type {
   BuildKind,
   Building,
@@ -21,6 +21,7 @@ import type {
   Relation,
   SeaLink,
   Ship,
+  TechId,
   Vote,
 } from './types.ts';
 
@@ -233,6 +234,7 @@ export class Sim {
         kind: ps.kind,
         difficulty: ps.difficulty ?? 'normal',
         doctrine,
+        techs: [],
         alive: true,
         troops: CFG.startTroops + (doctrine === 'militarist' ? 30 : 0),
         cells: 0,
@@ -322,7 +324,9 @@ export class Sim {
       const p = this.players[id];
       if (!p.alive) continue;
       // Otoritas negara hanya sebesar wilayah yang tersambung ke ibu kota.
-      const capMul = p.doctrine === 'populist' ? 1.15 : p.doctrine === 'balanced' ? 1.05 : p.doctrine === 'militarist' ? 1.05 : 1;
+      const capMul =
+        (p.doctrine === 'populist' ? 1.15 : p.doctrine === 'balanced' ? 1.05 : p.doctrine === 'militarist' ? 1.05 : 1) *
+        (p.techs.includes('conscription') ? 1.12 : 1);
       p.cap = (CFG.capBase + CFG.capPerCell * p.linkedCells + CFG.cityCap * p.cities) * capMul;
       const shaken = (this.tick < p.shakenUntil ? CFG.shakenIncome : 1) * (CFG.moraleIncome + (1 - CFG.moraleIncome) * p.morale);
       const base = (CFG.baseIncome * p.linkedCells + CFG.mineIncome * p.linkedMines) * shaken;
@@ -333,6 +337,7 @@ export class Sim {
       // Emas: pendapatan dari wilayah, tambang, dan bangunan. Moral rendah mengurangi pemasukan.
       const goldMul =
         (p.doctrine === 'industrialist' ? 1.25 : p.doctrine === 'balanced' ? 1.1 : p.doctrine === 'populist' ? 1.05 : 1) *
+        (p.techs.includes('farming') ? 1.2 : 1) *
         (CFG.goldMorale + (1 - CFG.goldMorale) * p.morale) *
         (this.tick < p.shakenUntil ? 0.5 : 1);
       p.goldIncome =
@@ -421,6 +426,8 @@ export class Sim {
       }
       case 'build':
         return this.cmdBuild(p, c.idx | 0, c.kind);
+      case 'tech':
+        return this.cmdTech(p, c.tech);
       case 'nuke':
         return this.cmdNuke(p, c.idx | 0);
       case 'gift':
@@ -493,7 +500,7 @@ export class Sim {
 
   buildCost(p: Player, kind: BuildKind): number {
     const d = BUILD_DEFS[kind];
-    const mul = p.doctrine === 'industrialist' ? 0.85 : 1;
+    const mul = (p.doctrine === 'industrialist' ? 0.85 : 1) * (p.techs.includes('industry') ? 0.88 : 1);
     return Math.floor((d.gold + d.per * this.builtCount(p.id, kind)) * mul);
   }
 
@@ -560,8 +567,38 @@ export class Sim {
   }
 
   /** Nuklir: validasi, peluncuran, dan resolusi ledakan. */
-  nukeCost(): number {
-    return CFG.nukeCost;
+  nukeCost(p?: Player): number {
+    return Math.floor(CFG.nukeCost * (p && p.techs.includes('rocketry') ? 0.75 : 1));
+  }
+
+  /** Pendinginan antar peluncuran nuklir (tick). */
+  nukeCd(p?: Player): number {
+    return Math.floor(CFG.nukeCd * (p && p.techs.includes('rocketry') ? 0.7 : 1));
+  }
+
+  // ---------------------------------------------------------------- riset teknologi
+  researchCost(tech: TechId): number {
+    const def = TECHS.find((t) => t.id === tech);
+    return def ? def.cost : 0;
+  }
+
+  /** Alasan riset tidak bisa dilakukan ('' = boleh). */
+  researchError(p: Player, tech: TechId): string {
+    const def = TECHS.find((t) => t.id === tech);
+    if (!def) return 'Teknologi tidak dikenal';
+    if (p.techs.includes(tech)) return 'Teknologi ini sudah diteliti';
+    if (p.gold < def.cost) return `Emas kurang (butuh ${def.cost})`;
+    return '';
+  }
+
+  private cmdTech(p: Player, tech: TechId): void {
+    const err = this.researchError(p, tech);
+    if (err) return this.toast(p.id, err);
+    const def = TECHS.find((t) => t.id === tech)!;
+    p.gold -= def.cost;
+    p.techs.push(tech);
+    this.events.push({ k: 'tech', owner: p.id, tech });
+    this.toast(p.id, `Riset selesai: ${def.label}`);
   }
 
   private readySilo(pid: number, idx: number): Building | null {
@@ -591,7 +628,8 @@ export class Sim {
     if (this.owner[idx] === p.id) return 'Tidak bisa mengebom wilayah sendiri';
     if (this.readyCount(p.id, 'silo') === 0) return 'Butuh Silo Rudal yang sudah selesai';
     if (this.tick < p.nukeReady) return `Silo masih mendingin (${Math.ceil((p.nukeReady - this.tick) / TPS)} dtk)`;
-    if (p.gold < CFG.nukeCost) return `Emas kurang (butuh ${CFG.nukeCost})`;
+    const cost = this.nukeCost(p);
+    if (p.gold < cost) return `Emas kurang (butuh ${cost})`;
     if (!this.readySilo(p.id, idx)) return `Di luar jangkauan silo (maks ${CFG.nukeRange} sel)`;
     const ow = this.owner[idx];
     if (ow !== 0 && !this.atWar(p.id, ow)) return `Nyatakan perang dulu pada ${this.players[ow].name}`;
@@ -602,8 +640,8 @@ export class Sim {
     const err = this.nukeError(p, idx);
     if (err) return this.toast(p.id, err);
     const silo = this.readySilo(p.id, idx)!;
-    p.gold -= CFG.nukeCost;
-    p.nukeReady = this.tick + CFG.nukeCd;
+    p.gold -= this.nukeCost(p);
+    p.nukeReady = this.tick + this.nukeCd(p);
     p.nukesFired++;
     this.nukes.push({ id: this.nextNukeId++, owner: p.id, from: silo.idx, target: idx, launch: this.tick, arrive: this.tick + CFG.nukeFlight });
     this.events.push({ k: 'nuke-launch', by: p.id, target: this.owner[idx], idx });
@@ -688,7 +726,7 @@ export class Sim {
     }
     if (def && def.alive && hit > 0) {
       def.troops *= Math.max(0.3, 1 - 0.035 * Math.min(24, hit));
-      def.morale = Math.max(CFG.moraleMin, def.morale - CFG.nukeMorale);
+      def.morale = Math.max(CFG.moraleMin, def.morale - this.moraleLoss(def, CFG.nukeMorale));
       def.lossAt = this.tick;
     }
     this.events.push({ k: 'nuke', by: att.id, target: defId, idx: n.target, cells: hit, victim: defId });
@@ -834,11 +872,17 @@ export class Sim {
     return false;
   }
 
+  /** Kerugian moral; Logistik menguranginya 25%. */
+  private moraleLoss(p: Player, amount: number): number {
+    return p.techs.includes('logistics') ? amount * 0.75 : amount;
+  }
+
   private capture(att: Player, def: Player | null, c: number, cost: number): void {
     const wasLinked = this.linked[c] === 1;
     const f = this.feat[c];
     this.owner[c] = att.id;
     this.linked[c] = 1;
+    this.cutAge[c] = 0; // umur keterputusan tidak boleh diwarisi dari pemilik lama
     this.changedAt[c] = this.tick;
     att.cells++;
     att.linkedCells++;
@@ -869,7 +913,7 @@ export class Sim {
     if (f === F_MINE) loss += CFG.moraleMine;
     else if (f === F_FORT) loss += CFG.moraleFort;
     else if (bkind === 'city') loss += CFG.moraleCity;
-    def.morale = Math.max(CFG.moraleMin, def.morale - loss);
+    def.morale = Math.max(CFG.moraleMin, def.morale - this.moraleLoss(def, loss));
     if (f === F_MINE) {
       def.mines--;
       if (wasLinked) def.linkedMines = Math.max(0, def.linkedMines - 1);
@@ -1177,40 +1221,122 @@ export class Sim {
     this.countBuildings();
   }
 
+  /**
+   * Pilih ibu kota baru setelah ibu kota lama direbut. Selalu pilih komponen wilayah TERBESAR
+   * (termasuk pulau yang tersambung jalur pelayaran), bukan sekadar sel terdekat titik tengah.
+   * Tanpa ini, ibu kota bisa mendarat di kantong kecil dan seluruh wilayah utama tiba-tiba
+   * dianggap terputus.
+   */
   private relocateCapital(p: Player): void {
-    let sx = 0;
-    let sy = 0;
-    let cnt = 0;
-    for (let c = 0; c < this.n; c++) {
-      if (this.owner[c] !== p.id) continue;
-      sx += c % this.w;
-      sy += Math.floor(c / this.w);
-      cnt++;
-    }
-    if (cnt === 0) {
+    const { w, h, owner, feat } = this;
+    let owned = 0;
+    for (let c = 0; c < this.n; c++) if (owner[c] === p.id) owned++;
+    if (owned === 0) {
       p.capital = -1;
       return;
     }
-    const mx = sx / cnt;
-    const my = sy / cnt;
-    let best = -1;
-    let bestD = Infinity;
-    let fallback = -1;
-    for (let c = 0; c < this.n; c++) {
-      if (this.owner[c] !== p.id) continue;
-      fallback = c;
-      if (this.feat[c] !== F_NONE) continue;
-      const dx = (c % this.w) - mx;
-      const dy = Math.floor(c / this.w) - my;
-      const d = dx * dx + dy * dy;
-      if (d < bestD) {
-        bestD = d;
-        best = c;
-      }
+
+    // Jalur pelayaran aktif milik pemain ini ikut dihitung sebagai sambungan.
+    const sea = new Map<number, number[]>();
+    const linkSea = (a: number, b: number): void => {
+      const arr = sea.get(a);
+      if (arr) arr.push(b);
+      else sea.set(a, [b]);
+    };
+    for (const l of this.seaLinks) {
+      if (l.owner !== p.id || owner[l.a] !== p.id || owner[l.b] !== p.id) continue;
+      linkSea(l.a, l.b);
+      linkSea(l.b, l.a);
     }
-    if (best < 0) best = fallback;
-    p.capital = best;
-    this.feat[best] = F_CAPITAL;
+
+    const seen = new Uint8Array(this.n);
+    const queue = new Int32Array(this.n);
+    let bestComp: number[] = [];
+    for (let s = 0; s < this.n; s++) {
+      if (owner[s] !== p.id || seen[s]) continue;
+      let qh = 0;
+      let qt = 0;
+      queue[qt++] = s;
+      seen[s] = 1;
+      while (qh < qt) {
+        const c = queue[qh++];
+        const x = c % w;
+        const y = (c - x) / w;
+        if (x > 0 && owner[c - 1] === p.id && !seen[c - 1]) {
+          seen[c - 1] = 1;
+          queue[qt++] = c - 1;
+        }
+        if (x < w - 1 && owner[c + 1] === p.id && !seen[c + 1]) {
+          seen[c + 1] = 1;
+          queue[qt++] = c + 1;
+        }
+        if (y > 0 && owner[c - w] === p.id && !seen[c - w]) {
+          seen[c - w] = 1;
+          queue[qt++] = c - w;
+        }
+        if (y < h - 1 && owner[c + w] === p.id && !seen[c + w]) {
+          seen[c + w] = 1;
+          queue[qt++] = c + w;
+        }
+        const ex = sea.get(c);
+        if (ex) {
+          for (const d of ex) {
+            if (owner[d] === p.id && !seen[d]) {
+              seen[d] = 1;
+              queue[qt++] = d;
+            }
+          }
+        }
+      }
+      if (qt > bestComp.length) bestComp = Array.from(queue.subarray(0, qt));
+    }
+    if (!bestComp.length) {
+      p.capital = -1;
+      return;
+    }
+
+    // Di komponen terbesar, pilih sel kosong yang paling dekat pusat komponen.
+    let sx = 0;
+    let sy = 0;
+    for (const c of bestComp) {
+      sx += c % w;
+      sy += Math.floor(c / w);
+    }
+    const mx = sx / bestComp.length;
+    const my = sy / bestComp.length;
+    let pick = -1;
+    let pickD = Infinity;
+    let fallback = -1;
+    let fallbackD = Infinity;
+    for (const c of bestComp) {
+      const dx = (c % w) - mx;
+      const dy = Math.floor(c / w) - my;
+      const d = dx * dx + dy * dy;
+      if (feat[c] === F_NONE) {
+        if (d < pickD || (d === pickD && (pick < 0 || c < pick))) (pickD = d), (pick = c);
+      } else if (d < fallbackD || (d === fallbackD && (fallback < 0 || c < fallback))) (fallbackD = d), (fallback = c);
+    }
+    if (pick < 0) {
+      // Komponen penuh bangunan: bersihkan satu sel terdekat agar ibu kota tetap bisa berdiri.
+      pick = fallback;
+      if (pick >= 0) this.clearFeatForCapital(p, pick);
+    }
+    if (pick < 0) {
+      p.capital = -1;
+      return;
+    }
+    if (p.capital >= 0 && p.capital !== pick && feat[p.capital] === F_CAPITAL) feat[p.capital] = F_NONE;
+    p.capital = pick;
+    feat[pick] = F_CAPITAL;
+  }
+
+  /** Bersihkan fitur/bangunan pada sel yang akan dipakai sebagai ibu kota darurat. */
+  private clearFeatForCapital(p: Player, c: number): void {
+    const f = this.feat[c];
+    if (f === F_MINE) p.mines = Math.max(0, p.mines - 1);
+    if (f === F_FORT) this.forts = this.forts.filter((x) => x.idx !== c);
+    if (buildKindOfFeat(f)) this.buildings = this.buildings.filter((b) => b.idx !== c);
+    this.feat[c] = F_NONE;
   }
 
   // ---------------------------------------------------------------- diplomasi
@@ -1609,7 +1735,8 @@ export class Sim {
       const p = this.players[id];
       if (!p.alive) continue;
       if (t - p.lossAt > CFG.moraleCalm && cut[id] * 4 <= p.cells) {
-        p.morale = Math.min(1, p.morale + CFG.moraleRegen * (p.doctrine === 'diplomat' ? 1.5 : 1));
+        const regen = CFG.moraleRegen * (p.doctrine === 'diplomat' ? 1.5 : 1) * (p.techs.includes('logistics') ? 1.5 : 1);
+        p.morale = Math.min(1, p.morale + regen);
       }
     }
 
@@ -1696,6 +1823,7 @@ export class Sim {
       kind: 'bot',
       difficulty: 'normal',
       doctrine: 'balanced',
+      techs: [],
       alive: true,
       troops: Math.max(CFG.rebelMinTroops, take),
       cells: comp.length,
@@ -1752,7 +1880,7 @@ export class Sim {
     parent.cells -= comp.length;
     for (const f of this.forts) if (this.owner[f.idx] === id) f.owner = id;
     this.relocateCapital(reb);
-    parent.morale = Math.max(CFG.moraleMin, parent.morale - CFG.revoltMorale);
+    parent.morale = Math.max(CFG.moraleMin, parent.morale - this.moraleLoss(parent, CFG.revoltMorale));
     parent.lossAt = t;
     this.setRel(parent.id, id, 'war');
     this.events.push({ k: 'revolt', parent: parent.id, rebel: id, idx: reb.capital, cells: comp.length });
@@ -1775,7 +1903,7 @@ export class Sim {
       this.changedAt[c] = this.tick;
     }
     pl.cells -= comp.length;
-    pl.morale = Math.max(CFG.moraleMin, pl.morale - 0.03);
+    pl.morale = Math.max(CFG.moraleMin, pl.morale - this.moraleLoss(pl, 0.03));
     this.events.push({ k: 'abandon', owner: pl.id, cells: comp.length });
     if (pl.cells <= 0) this.kill(pl, 0);
   }
@@ -1871,6 +1999,9 @@ export class Sim {
       h = Math.imul(h ^ Math.floor(p.gold * 10), 16777619);
       h = Math.imul(h ^ (p.cities * 7 + p.factories * 11 + p.ports * 13 + p.silos * 17 + p.sams * 19), 16777619);
       h = Math.imul(h ^ p.nukeReady, 16777619);
+      let techMask = 0;
+      for (let k = 0; k < TECHS.length; k++) if (p.techs.includes(TECHS[k].id)) techMask |= 1 << k;
+      h = Math.imul(h ^ techMask, 16777619);
     }
     for (const b of this.buildings) h = Math.imul(h ^ (b.idx * 31 + b.owner * 8191 + BUILD_DEFS[b.kind].feat * 131 + b.readyAt), 16777619);
     for (const n of this.nukes) h = Math.imul(h ^ (n.target * 31 + n.owner * 8191 + n.arrive), 16777619);
@@ -1899,7 +2030,7 @@ export class Sim {
       tick: this.tick,
       owner: b64(this.owner),
       feat: b64(this.feat),
-      players: this.players.slice(1).map((p) => ({ ...p })),
+      players: this.players.slice(1).map((p) => ({ ...p, techs: [...p.techs] })),
       offensives: this.offensives.map((o) => ({ ...o })),
       forts: this.forts.map((f) => ({ ...f })),
       buildings: this.buildings.map((b) => ({ ...b })),
@@ -1935,6 +2066,7 @@ export class Sim {
       ...s.players.map((p) => ({
         ...p,
         doctrine: p.doctrine ?? 'balanced',
+        techs: (p.techs ?? []).filter((t) => TECHS.some((d) => d.id === t)),
         gold: p.gold ?? CFG.goldStart,
         goldIncome: p.goldIncome ?? 0,
         cities: p.cities ?? 0,

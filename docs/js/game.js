@@ -1,6 +1,6 @@
 // Pengendali permainan: input, HUD, event, loop. Dibuat oleh panz-08.
 import { CFG } from './core/sim.js';
-import { BUILD_DEFS, BUILD_KINDS, F_CAPITAL, F_FORT, F_MINE, PALETTE, TPS, T_WATER } from './core/types.js';
+import { BUILD_DEFS, BUILD_KINDS, F_CAPITAL, F_FORT, F_MINE, PALETTE, TECHS, TPS, T_WATER } from './core/types.js';
 import { Renderer } from './ui/renderer.js';
 import { sfx } from './ui/audio.js';
 const $ = (id) => document.getElementById(id);
@@ -45,8 +45,10 @@ export class Game {
     shipMode = false;
     buildMode = null;
     buildPanelOpen = false;
+    techPanelOpen = false;
     nukeMode = false;
     buildKey = '';
+    techKey = '';
     tipKey = '';
     keys = new Set();
     pointers = new Map();
@@ -87,12 +89,15 @@ export class Game {
         this.nukeMode = false;
         this.buildPanelOpen = false;
         this.buildKey = '';
+        this.techPanelOpen = false;
+        this.techKey = '';
         this.tipKey = '';
         this.r.shipPreview = null;
         this.r.fortGhost = false;
         this.r.buildGhost = null;
         this.r.nukePreview = null;
         $('buildPanel').classList.add('hidden');
+        $('techPanel').classList.add('hidden');
         $('tip').classList.add('hidden');
         this.boardKey = '';
         this.diploOpen = false;
@@ -102,6 +107,7 @@ export class Game {
         this.closePopovers();
         $('statCard').classList.remove('open', 'alert');
         $('diplo').classList.add('hidden');
+        $('diploScrim').classList.add('hidden');
         $('votePanel').classList.add('hidden');
         this.r.setSim(driver.sim, driver.me);
         this.r.dim = demo ? 0.5 : 0;
@@ -250,8 +256,12 @@ export class Game {
             switch (e.k) {
                 case 'toast':
                     if (e.p === d.me) {
-                        toast(e.msg, 'warn');
-                        sfx.error();
+                        const good = e.msg.startsWith('Riset selesai');
+                        toast(e.msg, good ? 'good' : 'warn');
+                        if (good)
+                            sfx.ability();
+                        else
+                            sfx.error();
                     }
                     break;
                 case 'capital':
@@ -278,6 +288,11 @@ export class Game {
                         toast(`${BUILD_DEFS[e.kind].label} selesai dibangun`, 'good');
                     }
                     break;
+                case 'tech': {
+                    const label = TECHS.find((t) => t.id === e.tech)?.label ?? e.tech;
+                    this.feed(`${nm(e.owner)} meneliti ${label}`, this.css(e.owner));
+                    break;
+                }
                 case 'build-lost': {
                     const what = BUILD_DEFS[e.kind].label;
                     this.feed(`${nm(e.by)} ${e.destroyed ? 'menghancurkan' : 'merebut'} ${what} ${nm(e.victim)}`, this.css(e.by));
@@ -472,6 +487,7 @@ export class Game {
         $('btnFort').classList.toggle('on', this.fortMode);
         $('btnShip').classList.toggle('on', this.shipMode);
         $('btnBuild').classList.toggle('on', this.buildPanelOpen || !!this.buildMode);
+        $('btnTech').classList.toggle('on', this.techPanelOpen);
         $('btnNuke').classList.toggle('on', this.nukeMode);
         this.r.fortGhost = this.fortMode;
         this.r.buildGhost = this.buildMode;
@@ -495,6 +511,9 @@ export class Game {
         $('goldIncome').textContent = `+${me.goldIncome.toFixed(1)} emas/dtk`;
         $('builtStats').textContent = `${me.cities} kota · ${me.factories} pabrik`;
         $('buildCount').textContent = String(me.cities + me.factories + me.ports + me.silos + me.sams);
+        $('techStats').textContent = `${me.techs.length}/${TECHS.length}`;
+        $('techStats').title = me.techs.length ? me.techs.map((id) => TECHS.find((t) => t.id === id)?.label ?? id).join(', ') : 'Belum ada teknologi';
+        $('techCount').textContent = me.techs.length ? `${me.techs.length}/${TECHS.length}` : '';
         $('clock').textContent = clock(sim.tick);
         const mor = $('morale');
         mor.textContent = Math.round(me.morale * 100) + '%';
@@ -557,8 +576,9 @@ export class Game {
         $('shipCount').textContent = nShips ? `${nShips}/${CFG.maxShips}` : '';
         $('btnShip').disabled = !me.alive || nShips >= CFG.maxShips;
         const cdLeft = Math.max(0, me.nukeReady - sim.tick);
+        const nukeCost = sim.nukeCost(me);
         $('btnNuke').disabled = !me.alive || me.silos <= 0;
-        $('nukeCd').textContent = me.silos <= 0 ? '-' : cdLeft > 0 ? `${Math.ceil(cdLeft / TPS)}s` : me.gold >= CFG.nukeCost ? 'siap' : `${CFG.nukeCost}g`;
+        $('nukeCd').textContent = me.silos <= 0 ? '-' : cdLeft > 0 ? `${Math.ceil(cdLeft / TPS)}s` : me.gold >= nukeCost ? 'siap' : `${nukeCost}g`;
         $('btnBlitz').disabled = !me.alive || sim.tick < me.blitzReady;
         $('btnShield').disabled = !me.alive || sim.tick < me.shieldReady;
         $('dock').classList.toggle('hidden', !me.alive);
@@ -603,6 +623,8 @@ export class Game {
         $('btnMute').textContent = sfx.muted ? 'Suara mati' : 'Suara';
         if (this.buildPanelOpen)
             this.renderBuildPanel(d);
+        if (this.techPanelOpen)
+            this.renderTechPanel(d);
         this.updateDiplo(d);
         this.updateVote(d);
     }
@@ -623,10 +645,13 @@ export class Game {
     openDiplo(focus = 0) {
         if (!this.canAct())
             return;
+        this.closeBuildPanel();
+        this.closeTechPanel();
         this.diploOpen = true;
         this.diploFocus = focus;
         this.diploKey = '';
         $('diplo').classList.remove('hidden');
+        $('diploScrim').classList.remove('hidden');
         this.updateDiplo(this.driver);
         if (focus)
             document.querySelector(`#diploList [data-n="${focus}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -635,6 +660,12 @@ export class Game {
         this.diploOpen = false;
         this.armed = '';
         $('diplo').classList.add('hidden');
+        $('diploScrim').classList.add('hidden');
+        const head = $('diplo').querySelector('header');
+        if (head) {
+            head.style.transition = '';
+            head.style.transform = '';
+        }
     }
     toggleDiplo() {
         if (this.diploOpen)
@@ -872,12 +903,14 @@ export class Game {
     toggleShip() {
         if (!this.canAct())
             return;
+        this.closeDiplo();
         this.shipMode = !this.shipMode;
         if (this.shipMode) {
             this.fortMode = false;
             this.nukeMode = false;
             this.buildMode = null;
             this.closeBuildPanel();
+            this.closeTechPanel();
         }
         this.updateToggles();
         if (this.shipMode)
@@ -947,7 +980,7 @@ export class Game {
         }
         if (me && this.nukeMode) {
             const err = sim.nukeError(me, cell);
-            parts.push(err ? `<em>${esc(err)}</em>` : `<em class="ok">Nuklir · ${CFG.nukeCost} emas</em>`);
+            parts.push(err ? `<em>${esc(err)}</em>` : `<em class="ok">Nuklir · ${sim.nukeCost(me)} emas</em>`);
         }
         const html = parts.filter(Boolean).join(' · ');
         if (html !== this.tipKey) {
@@ -996,10 +1029,12 @@ export class Game {
     toggleFort() {
         if (!this.canAct())
             return;
+        this.closeDiplo();
         this.shipMode = false;
         this.nukeMode = false;
         this.buildMode = null;
         this.closeBuildPanel();
+        this.closeTechPanel();
         this.fortMode = !this.fortMode;
         this.updateToggles();
         if (this.fortMode)
@@ -1009,8 +1044,10 @@ export class Game {
     toggleBuildPanel() {
         if (!this.canAct())
             return;
+        this.closeDiplo();
         if (this.buildPanelOpen)
             return this.closeBuildPanel();
+        this.closeTechPanel();
         this.buildPanelOpen = true;
         this.shipMode = false;
         this.fortMode = false;
@@ -1076,9 +1113,86 @@ export class Game {
             el.classList.toggle('off', off);
         });
     }
+    // ------------------------------------------------------------------ riset
+    toggleTechPanel() {
+        if (!this.canAct())
+            return;
+        if (this.techPanelOpen)
+            return this.closeTechPanel();
+        this.techPanelOpen = true;
+        this.shipMode = false;
+        this.fortMode = false;
+        this.nukeMode = false;
+        this.buildMode = null;
+        this.closeBuildPanel();
+        this.closeDiplo();
+        this.r.buildGhost = null;
+        this.r.nukePreview = null;
+        this.techKey = '';
+        this.renderTechPanel(this.driver);
+        $('techPanel').classList.remove('hidden');
+        this.updateToggles();
+        sfx.click();
+    }
+    closeTechPanel() {
+        if (!this.techPanelOpen)
+            return;
+        this.techPanelOpen = false;
+        this.techKey = '';
+        $('techPanel').classList.add('hidden');
+        this.updateToggles();
+    }
+    researchTech(tech) {
+        const d = this.driver;
+        if (!d || !this.canAct())
+            return;
+        const err = d.sim.researchError(d.sim.players[d.me], tech);
+        if (err) {
+            sfx.error();
+            toast(err, 'warn');
+            return;
+        }
+        this.act({ t: 'tech', p: d.me, tech });
+        sfx.click();
+        this.buzz(8);
+    }
+    renderTechPanel(d) {
+        const sim = d.sim;
+        const me = sim.players[d.me];
+        if (!me)
+            return;
+        const key = `${me.techs.join('|')}|${me.alive}`;
+        if (key !== this.techKey) {
+            this.techKey = key;
+            const cards = TECHS.map((def) => {
+                const owned = me.techs.includes(def.id);
+                const cost = sim.researchCost(def.id);
+                const poor = me.gold < cost;
+                const off = owned || poor || !me.alive;
+                const tag = owned ? 'Sudah diteliti' : `${cost} emas`;
+                return `<button type="button" class="bcard tcard${owned ? ' done' : ''}${off ? ' off' : ''}" data-tech="${def.id}"${owned || !me.alive ? ' disabled' : ''}><span class="bico t-${def.id}">${esc(def.icon ?? def.label.slice(0, 4))}</span><span class="bmeta"><b>${esc(def.label)}</b><small>${tag}</small></span><span class="bdesc">${esc(def.blurb)}</span></button>`;
+            }).join('');
+            $('techList').innerHTML = cards;
+        }
+        $('techList')
+            .querySelectorAll('button[data-tech]')
+            .forEach((el) => {
+            const id = el.dataset.tech;
+            const def = TECHS.find((t) => t.id === id);
+            const owned = me.techs.includes(id);
+            const cost = sim.researchCost(id);
+            const poor = me.gold < cost;
+            const off = owned || poor || !me.alive;
+            el.disabled = owned || !me.alive;
+            el.classList.toggle('off', off);
+            el.setAttribute('aria-disabled', String(off));
+            el.title = owned ? 'Sudah diteliti' : poor ? `Emas kurang (butuh ${cost})` : def?.blurb ?? '';
+        });
+    }
     toggleNuke() {
         if (!this.canAct())
             return;
+        this.closeDiplo();
         if (!this.nukeMode) {
             const me = this.driver.sim.players[this.driver.me];
             if (me.silos <= 0) {
@@ -1092,7 +1206,8 @@ export class Game {
             this.fortMode = false;
             this.buildMode = null;
             this.closeBuildPanel();
-            toast(`Ketuk target nuklir - ${CFG.nukeCost} emas, radius ${CFG.nukeRadius} sel`, 'info');
+            this.closeTechPanel();
+            toast(`Ketuk target nuklir - ${this.driver.sim.nukeCost(this.driver.sim.players[this.driver.me])} emas, radius ${CFG.nukeRadius} sel`, 'info');
         }
         this.r.buildGhost = null;
         this.r.nukePreview = null;
@@ -1178,6 +1293,11 @@ export class Game {
         cv.addEventListener('contextmenu', (e) => e.preventDefault());
         cv.addEventListener('pointerdown', (e) => {
             sfx.unlock();
+            // Ketukan di peta saat panel diplomasi terbuka hanya menutup panel, tidak ikut menyerang.
+            if (this.diploOpen) {
+                this.closeDiplo();
+                return;
+            }
             cv.setPointerCapture(e.pointerId);
             this.closePopovers();
             this.pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY, sx: e.offsetX, sy: e.offsetY, button: e.button, moved: false });
@@ -1275,12 +1395,19 @@ export class Game {
         $('btnFort').addEventListener('click', () => this.toggleFort());
         $('btnShip').addEventListener('click', () => this.toggleShip());
         $('btnBuild').addEventListener('click', () => this.toggleBuildPanel());
+        $('btnTech').addEventListener('click', () => this.toggleTechPanel());
         $('btnNuke').addEventListener('click', () => this.toggleNuke());
         $('buildClose').addEventListener('click', () => this.closeBuildPanel());
         $('buildList').addEventListener('click', (e) => {
             const b = e.target.closest('button[data-b]');
             if (b && !b.disabled)
                 this.selectBuild(b.dataset.b);
+        });
+        $('techClose').addEventListener('click', () => this.closeTechPanel());
+        $('techList').addEventListener('click', (e) => {
+            const b = e.target.closest('button[data-tech]');
+            if (b && !b.disabled)
+                this.researchTech(b.dataset.tech);
         });
         const fs = $('btnFull');
         if (!document.documentElement.requestFullscreen)
@@ -1299,6 +1426,51 @@ export class Game {
         $('btnDiplo').addEventListener('click', () => this.toggleDiplo());
         $('diploClose').addEventListener('click', () => this.closeDiplo());
         $('diplo').addEventListener('click', (e) => this.onDiploClick(e));
+        // Di HP panel diplomasi menutupi dock: ketuk area gelap di luar panel untuk menutup.
+        $('diploScrim').addEventListener('click', () => this.closeDiplo());
+        document.addEventListener('pointerdown', (e) => {
+            const t = e.target;
+            if (!t)
+                return;
+            if (this.diploOpen && !t.closest('#diplo') && !t.closest('#btnDiplo') && !t.closest('#diploScrim'))
+                this.closeDiplo();
+            if (!t.closest('#side') && !t.closest('#btnMore') && !t.closest('#btnBoard'))
+                this.closePopovers();
+            if (!t.closest('#statCard'))
+                $('statCard').classList.remove('open');
+        });
+        // Geser header panel ke bawah untuk menutup (ramah satu tangan di HP).
+        const dhead = $('diplo').querySelector('header');
+        let drag = null;
+        const endDrag = (e) => {
+            if (!drag || drag.id !== e.pointerId)
+                return;
+            const dy = e.clientY - drag.y;
+            const dx = e.clientX - drag.x;
+            drag = null;
+            dhead.style.transition = 'transform 0.15s ease-out';
+            dhead.style.transform = '';
+            if (dy > 56 && dy > Math.abs(dx) * 1.2)
+                this.closeDiplo();
+        };
+        dhead.addEventListener('pointerdown', (e) => {
+            if (e.target.closest('button'))
+                return;
+            drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+            dhead.setPointerCapture(e.pointerId);
+        });
+        dhead.addEventListener('pointermove', (e) => {
+            if (!drag || drag.id !== e.pointerId)
+                return;
+            const dy = e.clientY - drag.y;
+            const dx = e.clientX - drag.x;
+            if (dy > 0 && dy > Math.abs(dx)) {
+                dhead.style.transition = 'none';
+                dhead.style.transform = `translateY(${Math.min(dy, 150)}px)`;
+            }
+        });
+        dhead.addEventListener('pointerup', endDrag);
+        dhead.addEventListener('pointercancel', endDrag);
         $('votePanel').addEventListener('click', (e) => {
             const b = e.target.closest('button[data-v]');
             if (b)
@@ -1424,6 +1596,8 @@ export class Game {
             this.toggleShip();
         else if (k === 'g')
             this.toggleBuildPanel();
+        else if (k === 'r')
+            this.toggleTechPanel();
         else if (k === 'n')
             this.toggleNuke();
         else if (k === 'x')
@@ -1454,6 +1628,8 @@ export class Game {
             }
             else if (this.buildPanelOpen)
                 this.closeBuildPanel();
+            else if (this.techPanelOpen)
+                this.closeTechPanel();
             else if (this.nukeMode || this.fortMode || this.shipMode) {
                 this.nukeMode = false;
                 this.fortMode = false;
