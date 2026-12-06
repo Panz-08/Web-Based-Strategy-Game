@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.2.1 - Panel Diplomasi Ramah HP
+
+### Perbaikan
+
+- **Tutup panel diplomasi jauh lebih mudah di HP:** ketuk area di luar panel (scrim gelap), geser header ke bawah, tekan **Esc**, atau tombol **✕** yang kini lebih besar (44×44 px).
+- **Header panel diplomasi lengket (sticky):** tombol tutup selalu terlihat walau daftar negara di-scroll panjang.
+- **Panel tidak lagi menutupi dock tanpa jalan keluar:** dock tetap di belakang scrim dan bisa diakses lagi setelah panel ditutup.
+- **Panel bangun & riset** juga memakai header lengket dengan tombol tutup besar di layar sentuh.
+- **Tumpang-tindih panel dirapikan:** membuka Bangun, Riset, Benteng, Kapal, atau Nuklir otomatis menutup panel diplomasi (dan sebaliknya).
+- **Menu HP & kartu statistik** menutup otomatis saat mengetuk area lain, sehingga tidak ada panel yang tertinggal terbuka.
+- Ketukan di peta saat panel diplomasi terbuka hanya menutup panel, tidak ikut memicu serangan.
+
+### Pengujian
+
+- Diverifikasi di Firefox headless ukuran layar HP (390×844): scrim, tombol tutup 44×44, header sticky saat scroll, gestur geser bawah, Esc, dan ketuk peta di desktop.
+- `npm run typecheck`, `npm test` (63 tes), dan `npm run build` lulus.
+
 ## 2.2.0 - Riset & Teknologi
 
 ### Baru

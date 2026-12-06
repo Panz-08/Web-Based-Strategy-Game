@@ -107,6 +107,7 @@ export class Game {
         this.closePopovers();
         $('statCard').classList.remove('open', 'alert');
         $('diplo').classList.add('hidden');
+        $('diploScrim').classList.add('hidden');
         $('votePanel').classList.add('hidden');
         this.r.setSim(driver.sim, driver.me);
         this.r.dim = demo ? 0.5 : 0;
@@ -644,11 +645,13 @@ export class Game {
     openDiplo(focus = 0) {
         if (!this.canAct())
             return;
+        this.closeBuildPanel();
         this.closeTechPanel();
         this.diploOpen = true;
         this.diploFocus = focus;
         this.diploKey = '';
         $('diplo').classList.remove('hidden');
+        $('diploScrim').classList.remove('hidden');
         this.updateDiplo(this.driver);
         if (focus)
             document.querySelector(`#diploList [data-n="${focus}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -657,6 +660,12 @@ export class Game {
         this.diploOpen = false;
         this.armed = '';
         $('diplo').classList.add('hidden');
+        $('diploScrim').classList.add('hidden');
+        const head = $('diplo').querySelector('header');
+        if (head) {
+            head.style.transition = '';
+            head.style.transform = '';
+        }
     }
     toggleDiplo() {
         if (this.diploOpen)
@@ -894,6 +903,7 @@ export class Game {
     toggleShip() {
         if (!this.canAct())
             return;
+        this.closeDiplo();
         this.shipMode = !this.shipMode;
         if (this.shipMode) {
             this.fortMode = false;
@@ -1019,6 +1029,7 @@ export class Game {
     toggleFort() {
         if (!this.canAct())
             return;
+        this.closeDiplo();
         this.shipMode = false;
         this.nukeMode = false;
         this.buildMode = null;
@@ -1033,6 +1044,7 @@ export class Game {
     toggleBuildPanel() {
         if (!this.canAct())
             return;
+        this.closeDiplo();
         if (this.buildPanelOpen)
             return this.closeBuildPanel();
         this.closeTechPanel();
@@ -1180,6 +1192,7 @@ export class Game {
     toggleNuke() {
         if (!this.canAct())
             return;
+        this.closeDiplo();
         if (!this.nukeMode) {
             const me = this.driver.sim.players[this.driver.me];
             if (me.silos <= 0) {
@@ -1280,6 +1293,11 @@ export class Game {
         cv.addEventListener('contextmenu', (e) => e.preventDefault());
         cv.addEventListener('pointerdown', (e) => {
             sfx.unlock();
+            // Ketukan di peta saat panel diplomasi terbuka hanya menutup panel, tidak ikut menyerang.
+            if (this.diploOpen) {
+                this.closeDiplo();
+                return;
+            }
             cv.setPointerCapture(e.pointerId);
             this.closePopovers();
             this.pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY, sx: e.offsetX, sy: e.offsetY, button: e.button, moved: false });
@@ -1408,6 +1426,51 @@ export class Game {
         $('btnDiplo').addEventListener('click', () => this.toggleDiplo());
         $('diploClose').addEventListener('click', () => this.closeDiplo());
         $('diplo').addEventListener('click', (e) => this.onDiploClick(e));
+        // Di HP panel diplomasi menutupi dock: ketuk area gelap di luar panel untuk menutup.
+        $('diploScrim').addEventListener('click', () => this.closeDiplo());
+        document.addEventListener('pointerdown', (e) => {
+            const t = e.target;
+            if (!t)
+                return;
+            if (this.diploOpen && !t.closest('#diplo') && !t.closest('#btnDiplo') && !t.closest('#diploScrim'))
+                this.closeDiplo();
+            if (!t.closest('#side') && !t.closest('#btnMore') && !t.closest('#btnBoard'))
+                this.closePopovers();
+            if (!t.closest('#statCard'))
+                $('statCard').classList.remove('open');
+        });
+        // Geser header panel ke bawah untuk menutup (ramah satu tangan di HP).
+        const dhead = $('diplo').querySelector('header');
+        let drag = null;
+        const endDrag = (e) => {
+            if (!drag || drag.id !== e.pointerId)
+                return;
+            const dy = e.clientY - drag.y;
+            const dx = e.clientX - drag.x;
+            drag = null;
+            dhead.style.transition = 'transform 0.15s ease-out';
+            dhead.style.transform = '';
+            if (dy > 56 && dy > Math.abs(dx) * 1.2)
+                this.closeDiplo();
+        };
+        dhead.addEventListener('pointerdown', (e) => {
+            if (e.target.closest('button'))
+                return;
+            drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+            dhead.setPointerCapture(e.pointerId);
+        });
+        dhead.addEventListener('pointermove', (e) => {
+            if (!drag || drag.id !== e.pointerId)
+                return;
+            const dy = e.clientY - drag.y;
+            const dx = e.clientX - drag.x;
+            if (dy > 0 && dy > Math.abs(dx)) {
+                dhead.style.transition = 'none';
+                dhead.style.transform = `translateY(${Math.min(dy, 150)}px)`;
+            }
+        });
+        dhead.addEventListener('pointerup', endDrag);
+        dhead.addEventListener('pointercancel', endDrag);
         $('votePanel').addEventListener('click', (e) => {
             const b = e.target.closest('button[data-v]');
             if (b)
