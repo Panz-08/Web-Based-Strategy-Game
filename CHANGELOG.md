@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.2.2 - Ibu Kota Pindah ke Wilayah Utama
+
+### Perbaikan
+
+- **Wilayah tidak lagi mendadak terputus setelah ibu kota direbut:** ibu kota baru sekarang selalu dipilih di komponen wilayah **terbesar** (termasuk pulau yang tersambung jalur pelayaran), bukan sel yang kebetulan paling dekat titik tengah. Sebelumnya ibu kota bisa mendarat di kantong kecil sehingga seluruh wilayah utama tiba-tiba dianggap terputus, kehilangan pendapatan, dan berisiko memberontak.
+- **Ibu kota yang terkurung bangunan:** bila seluruh komponen terbesar sudah penuh bangunan, satu sel terdekat dibersihkan agar ibu kota baru tetap bisa berdiri.
+- **Umur keterputusan tidak diwarisi:** sel yang baru direbut langsung mengatur ulang `cutAge`, sehingga wilayah yang berpindah tangan tidak bisa langsung memberontak atau ditinggalkan karena riwayat pemilik lama.
+
+### Pengujian
+
+- Tes regresi baru (`tests/connectivity.test.mjs`): ibu kota baru tidak boleh mendarat di pulau kecil di tengah cincin wilayah, dan harus berada di komponen terbesar walau ada beberapa kantong.
+- Simulasi bot jangka panjang di 7 seed: 268 relokasi ibu kota, **0** relokasi ke komponen yang bukan terbesar.
+- `npm run typecheck`, `npm test`, dan `npm run build` lulus.
+
 ## 2.2.1 - Panel Diplomasi Ramah HP
 
 ### Perbaikan

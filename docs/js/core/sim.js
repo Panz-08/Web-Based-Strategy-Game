@@ -928,6 +928,7 @@ export class Sim {
         const f = this.feat[c];
         this.owner[c] = att.id;
         this.linked[c] = 1;
+        this.cutAge[c] = 0; // umur keterputusan tidak boleh diwarisi dari pemilik lama
         this.changedAt[c] = this.tick;
         att.cells++;
         att.linkedCells++;
@@ -1316,44 +1317,133 @@ export class Sim {
             this.linked[c] = owner[c] === 0 || visited[c] ? 1 : 0;
         this.countBuildings();
     }
+    /**
+     * Pilih ibu kota baru setelah ibu kota lama direbut. Selalu pilih komponen wilayah TERBESAR
+     * (termasuk pulau yang tersambung jalur pelayaran), bukan sekadar sel terdekat titik tengah.
+     * Tanpa ini, ibu kota bisa mendarat di kantong kecil dan seluruh wilayah utama tiba-tiba
+     * dianggap terputus.
+     */
     relocateCapital(p) {
-        let sx = 0;
-        let sy = 0;
-        let cnt = 0;
-        for (let c = 0; c < this.n; c++) {
-            if (this.owner[c] !== p.id)
-                continue;
-            sx += c % this.w;
-            sy += Math.floor(c / this.w);
-            cnt++;
-        }
-        if (cnt === 0) {
+        const { w, h, owner, feat } = this;
+        let owned = 0;
+        for (let c = 0; c < this.n; c++)
+            if (owner[c] === p.id)
+                owned++;
+        if (owned === 0) {
             p.capital = -1;
             return;
         }
-        const mx = sx / cnt;
-        const my = sy / cnt;
-        let best = -1;
-        let bestD = Infinity;
-        let fallback = -1;
-        for (let c = 0; c < this.n; c++) {
-            if (this.owner[c] !== p.id)
+        // Jalur pelayaran aktif milik pemain ini ikut dihitung sebagai sambungan.
+        const sea = new Map();
+        const linkSea = (a, b) => {
+            const arr = sea.get(a);
+            if (arr)
+                arr.push(b);
+            else
+                sea.set(a, [b]);
+        };
+        for (const l of this.seaLinks) {
+            if (l.owner !== p.id || owner[l.a] !== p.id || owner[l.b] !== p.id)
                 continue;
-            fallback = c;
-            if (this.feat[c] !== F_NONE)
-                continue;
-            const dx = (c % this.w) - mx;
-            const dy = Math.floor(c / this.w) - my;
-            const d = dx * dx + dy * dy;
-            if (d < bestD) {
-                bestD = d;
-                best = c;
-            }
+            linkSea(l.a, l.b);
+            linkSea(l.b, l.a);
         }
-        if (best < 0)
-            best = fallback;
-        p.capital = best;
-        this.feat[best] = F_CAPITAL;
+        const seen = new Uint8Array(this.n);
+        const queue = new Int32Array(this.n);
+        let bestComp = [];
+        for (let s = 0; s < this.n; s++) {
+            if (owner[s] !== p.id || seen[s])
+                continue;
+            let qh = 0;
+            let qt = 0;
+            queue[qt++] = s;
+            seen[s] = 1;
+            while (qh < qt) {
+                const c = queue[qh++];
+                const x = c % w;
+                const y = (c - x) / w;
+                if (x > 0 && owner[c - 1] === p.id && !seen[c - 1]) {
+                    seen[c - 1] = 1;
+                    queue[qt++] = c - 1;
+                }
+                if (x < w - 1 && owner[c + 1] === p.id && !seen[c + 1]) {
+                    seen[c + 1] = 1;
+                    queue[qt++] = c + 1;
+                }
+                if (y > 0 && owner[c - w] === p.id && !seen[c - w]) {
+                    seen[c - w] = 1;
+                    queue[qt++] = c - w;
+                }
+                if (y < h - 1 && owner[c + w] === p.id && !seen[c + w]) {
+                    seen[c + w] = 1;
+                    queue[qt++] = c + w;
+                }
+                const ex = sea.get(c);
+                if (ex) {
+                    for (const d of ex) {
+                        if (owner[d] === p.id && !seen[d]) {
+                            seen[d] = 1;
+                            queue[qt++] = d;
+                        }
+                    }
+                }
+            }
+            if (qt > bestComp.length)
+                bestComp = Array.from(queue.subarray(0, qt));
+        }
+        if (!bestComp.length) {
+            p.capital = -1;
+            return;
+        }
+        // Di komponen terbesar, pilih sel kosong yang paling dekat pusat komponen.
+        let sx = 0;
+        let sy = 0;
+        for (const c of bestComp) {
+            sx += c % w;
+            sy += Math.floor(c / w);
+        }
+        const mx = sx / bestComp.length;
+        const my = sy / bestComp.length;
+        let pick = -1;
+        let pickD = Infinity;
+        let fallback = -1;
+        let fallbackD = Infinity;
+        for (const c of bestComp) {
+            const dx = (c % w) - mx;
+            const dy = Math.floor(c / w) - my;
+            const d = dx * dx + dy * dy;
+            if (feat[c] === F_NONE) {
+                if (d < pickD || (d === pickD && (pick < 0 || c < pick)))
+                    (pickD = d), (pick = c);
+            }
+            else if (d < fallbackD || (d === fallbackD && (fallback < 0 || c < fallback)))
+                (fallbackD = d), (fallback = c);
+        }
+        if (pick < 0) {
+            // Komponen penuh bangunan: bersihkan satu sel terdekat agar ibu kota tetap bisa berdiri.
+            pick = fallback;
+            if (pick >= 0)
+                this.clearFeatForCapital(p, pick);
+        }
+        if (pick < 0) {
+            p.capital = -1;
+            return;
+        }
+        if (p.capital >= 0 && p.capital !== pick && feat[p.capital] === F_CAPITAL)
+            feat[p.capital] = F_NONE;
+        p.capital = pick;
+        feat[pick] = F_CAPITAL;
+    }
+    /** Bersihkan fitur/bangunan pada sel yang akan dipakai sebagai ibu kota darurat. */
+    clearFeatForCapital(p, c) {
+        const f = this.feat[c];
+        if (f === F_MINE)
+            p.mines = Math.max(0, p.mines - 1);
+        if (f === F_FORT)
+            this.forts = this.forts.filter((x) => x.idx !== c);
+        if (buildKindOfFeat(f))
+            this.buildings = this.buildings.filter((b) => b.idx !== c);
+        this.feat[c] = F_NONE;
     }
     // ---------------------------------------------------------------- diplomasi
     rk(a, b) {
