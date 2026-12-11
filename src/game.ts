@@ -282,6 +282,9 @@ export class Game {
             toast('Ibu kota musuh direbut!', 'good');
           }
           break;
+        case 'capital-move':
+          if (e.owner === d.me) toast('Ibu kota dipindahkan ke wilayah utama yang masih terhubung', 'info');
+          break;
         case 'fort-lost':
           this.feed(`${nm(e.by)} meruntuhkan benteng ${nm(e.victim)}`, this.css(e.by));
           break;

@@ -133,3 +133,155 @@ test('ibu kota baru menghitung pulau yang tersambung jalur pelayaran sebagai sat
   assert.equal(p.linkedCells, b.length + c.length);
   assert.ok(a.every((cell) => sim.linked[cell] === 0), 'pulau A tetap terputus');
 });
+
+test('jalur pelayaran pindah pesisir bila ujung lama direbut, pulau tetap terhubung', () => {
+  const sim = mk(12, 24, 24);
+  const p = sim.players[1];
+  const q = sim.players[2];
+  const put = (x0, y0, w, h, out) => {
+    for (let y = y0; y < y0 + h; y++) {
+      for (let x = x0; x < x0 + w; x++) {
+        const c = y * sim.w + x;
+        sim.terrain[c] = 1;
+        sim.owner[c] = 1;
+        out.push(c);
+      }
+    }
+  };
+  sim.terrain.fill(T_WATER);
+  sim.owner.fill(0);
+  sim.feat.fill(0);
+
+  const mainland = [];
+  const island = [];
+  put(2, 8, 5, 5, mainland);
+  put(15, 8, 4, 4, island);
+  p.cells = mainland.length + island.length;
+  p.capital = 10 * sim.w + 4;
+  sim.feat[p.capital] = F_CAPITAL;
+
+  // Ujung jalur di pesisir timur daratan utama baru saja direbut musuh.
+  const dead = 10 * sim.w + 6;
+  const live = 9 * sim.w + 15;
+  sim.owner[dead] = 2;
+  p.cells--;
+  q.cells = 1;
+  q.capital = dead;
+  sim.seaLinks = [{ owner: 1, a: dead, b: live }];
+
+  sim.recompute();
+
+  assert.equal(sim.seaLinks.length, 1, 'jalur tidak dibuang');
+  const link = sim.seaLinks[0];
+  assert.notEqual(link.a, dead);
+  assert.notEqual(link.b, dead);
+  assert.equal(sim.owner[link.a], 1);
+  assert.equal(sim.owner[link.b], 1);
+  assert.ok(island.every((c) => sim.linked[c] === 1), 'pulau tetap terhubung');
+  assert.equal(p.linkedCells, mainland.length - 1 + island.length);
+});
+
+test('ibu kota yang terkurung di kantong kecil otomatis pindah ke wilayah utama', () => {
+  const sim = mk(21, 24, 24);
+  const p = sim.players[1];
+  sim.terrain.fill(1);
+  sim.owner.fill(0);
+  sim.feat.fill(0);
+
+  const big = [];
+  for (let y = 2; y < 10; y++) {
+    for (let x = 2; x < 10; x++) {
+      const c = y * sim.w + x;
+      sim.owner[c] = 1;
+      big.push(c);
+    }
+  }
+  // Kantong satu sel terpisah jauh dari wilayah utama; ibu kota masih hidup di sini.
+  const pocket = 20 * sim.w + 20;
+  sim.owner[pocket] = 1;
+  sim.feat[pocket] = F_CAPITAL;
+  p.capital = pocket;
+  p.cells = big.length + 1;
+  sim.players[2].cells = 0;
+  sim.players[2].capital = -1;
+
+  sim.recompute();
+
+  assert.ok(big.includes(p.capital), 'ibu kota pindah ke komponen terbesar');
+  assert.equal(sim.feat[pocket], 0, 'ibu kota lama tidak menyisakan fitur');
+  assert.equal(sim.linked[pocket], 0, 'kantong kecil memang terputus');
+  assert.equal(p.linkedCells, big.length, 'wilayah utama tetap terhubung');
+  assert.ok(sim.drainEvents().some((e) => e.k === 'capital-move' && e.owner === 1));
+});
+
+test('ibu kota tidak dipindah-pindah bila sudah berada di komponen terbesar', () => {
+  const sim = mk(27, 24, 24);
+  const p = sim.players[1];
+  sim.terrain.fill(1);
+  sim.owner.fill(0);
+  sim.feat.fill(0);
+  const blocks = [
+    { x: 1, y: 1, w: 6, h: 5 }, // 30 sel, tempat ibu kota
+    { x: 12, y: 1, w: 5, h: 5 }, // 25 sel
+    { x: 1, y: 12, w: 5, h: 3 }, // 15 sel
+  ];
+  let total = 0;
+  for (const b of blocks) {
+    for (let y = b.y; y < b.y + b.h; y++) {
+      for (let x = b.x; x < b.x + b.w; x++) {
+        sim.owner[y * sim.w + x] = 1;
+        total++;
+      }
+    }
+  }
+  p.capital = 3 * sim.w + 3;
+  sim.feat[p.capital] = F_CAPITAL;
+  p.cells = total;
+  sim.players[2].cells = 0;
+  sim.players[2].capital = -1;
+
+  sim.recompute();
+
+  assert.equal(p.capital, 3 * sim.w + 3, 'ibu kota tetap');
+  assert.equal(p.linkedCells, 30, 'komponen ibu kota tetap terbesar');
+  assert.ok(!sim.drainEvents().some((e) => e.k === 'capital-move'));
+});
+
+test('lebih dari 12 pendaratan tidak memutus pulau yang masih terhubung', () => {
+  const sim = mk(31, 44, 44);
+  const p = sim.players[1];
+  const source = 4 * sim.w + 6;
+  sim.terrain.fill(T_WATER);
+  sim.owner.fill(0);
+  sim.feat.fill(0);
+  p.cells = 0;
+  p.capital = 4 * sim.w + 4;
+  sim.feat[p.capital] = F_CAPITAL;
+  sim.players[2].cells = 0;
+  sim.players[2].capital = -1;
+  for (let y = 2; y <= 6; y++) {
+    for (let x = 2; x <= 6; x++) {
+      const c = y * sim.w + x;
+      sim.terrain[c] = 1;
+      sim.owner[c] = 1;
+      p.cells++;
+    }
+  }
+  const targets = [];
+  for (let i = 0; i < 14; i++) {
+    const c = 20 * sim.w + (4 + i * 2); // pulau satu sel, dipisah laut
+    sim.terrain[c] = 1;
+    targets.push(c);
+  }
+  sim.recompute();
+
+  for (let i = 0; i < targets.length; i++) {
+    p.troops = 1000;
+    sim.landShip({ id: i + 1, owner: 1, from: source, to: targets[i], depart: 0, arrive: 0, pool: 10 });
+  }
+  sim.recompute();
+
+  assert.equal(sim.seaLinks.filter((l) => l.owner === 1).length, targets.length, 'jalur penting tidak dipotong');
+  assert.ok(targets.every((c) => sim.linked[c] === 1), 'semua pulau tetap terhubung');
+  assert.equal(p.linkedCells, p.cells);
+});

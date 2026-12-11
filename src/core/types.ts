@@ -287,6 +287,7 @@ export interface Fort {
 
 export type GameEvent =
   | { k: 'capital'; victim: number; by: number; idx: number }
+  | { k: 'capital-move'; owner: number; idx: number }
   | { k: 'fort-lost'; victim: number; by: number; idx: number }
   | { k: 'dead'; victim: number; by: number }
   | { k: 'win'; winner: number; reason: 'dominance' | 'last' | 'time' | 'bloc' }

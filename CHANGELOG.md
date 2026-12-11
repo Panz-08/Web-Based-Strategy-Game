@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.2.3 - Konektivitas Wilayah Lebih Stabil
+
+### Perbaikan
+
+- **Jalur pelayaran tidak lagi putus karena satu sel pesisir direbut:** bila ujung jalur jatuh ke musuh, jalur otomatis pindah ke pesisir terdekat yang masih dimiliki. Pulau seberang tetap terhubung ke ibu kota.
+- **Batas 12 jalur pelayaran kini lunak:** hanya jalur yang redundan yang dibuang. Jalur yang benar-benar menghubungkan pulau tidak pernah dipotong, sehingga wilayah tidak mendadak berubah menjadi terputus saat pemain melakukan banyak pendaratan.
+- **Ibu kota otomatis pindah bila terkurung:** jika ibu kota masih hidup tetapi komponennya terpisah dari sebagian besar wilayah, pusat pemerintahan berpindah ke komponen terbesar. Ini mencegah kasus satu sel ibu kota bertahan sementara ratusan sel lain dianggap terputus, kehilangan pendapatan, lalu memberontak.
+- **Notifikasi ibu kota berpindah** ditambahkan agar pemain tahu mengapa pusat pemerintahan berpindah.
+- Pendaratan dari pesisir yang sudah direbut tetap membuat jalur pelayaran ke pantai baru, bukan diam-diam memutus hubungan.
+
+### Pengujian
+
+- Tes regresi baru: jalur pelayaran pindah pesisir saat ujungnya direbut, ibu kota terkurung otomatis pindah, dan 14 pendaratan pulau terpisah tetap terhubung semua.
+- `npm run typecheck`, `npm test` (72 tes), dan `npm run build` lulus.
+
 ## 2.2.2 - Ibu Kota Pindah ke Wilayah Utama
 
 ### Perbaikan

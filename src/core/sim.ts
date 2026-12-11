@@ -69,6 +69,8 @@ export const CFG = {
   moraleIncome: 0.4, // pengali pendapatan pada moral 0
   moraleDefense: 0.5, // pengali biaya rebut pada moral 0
   capitalStun: 0.5, // porsi pasukan serangan yang hilang saat ibu kota jatuh
+  capitalSafeShare: 0.5, // pindahkan ibu kota bila komponennya < porsi ini dari total wilayah
+  capitalSafeMin: 20, // negara mungil tidak perlu dipindah-pindah
   // diplomasi
   truceDur: 600,
   napDur: 1800,
@@ -94,7 +96,7 @@ export const CFG = {
   shipTpc: 4, // tick per sel pelayaran
   landingMult: 1.4, // pendaratan lebih mahal daripada serangan darat
   landingCells: 5, // luas kepala pantai (sel)
-  seaLinkMax: 12, // jalur pelayaran maks per negara
+  seaLinkMax: 12, // target lunak jalur pelayaran; jalur yang benar-benar menghubungkan pulau tidak pernah dipotong
   // ekonomi emas & bangunan (v2)
   goldStart: 110,
   goldBase: 0.32, // emas/dtk dasar
@@ -1144,10 +1146,10 @@ export class Sim {
       this.events.push({ k: 'landing', owner: att.id, target: ow, idx: to, ok: false });
       return this.toast(att.id, 'Pendaratan gagal - pertahanan terlalu kuat');
     }
-    // jalur pelayaran agar wilayah seberang tetap terhubung ke ibu kota
-    const mine = this.seaLinks.filter((l) => l.owner === att.id);
-    if (mine.length >= CFG.seaLinkMax) this.seaLinks.splice(this.seaLinks.indexOf(mine[0]), 1);
-    if (this.owner[s.from] === att.id) this.seaLinks.push({ owner: att.id, a: s.from, b: to });
+    // Jalur pelayaran agar wilayah seberang tetap terhubung ke ibu kota. Bila sel pesisir
+    // asal sudah direbut, cari pesisir lain di sisi yang sama supaya hubungan tidak putus.
+    const anchor = this.owner[s.from] === att.id ? s.from : this.findSeaAnchor(att.id, s.from, to);
+    if (anchor >= 0) this.seaLinks.push({ owner: att.id, a: anchor, b: to });
     this.events.push({ k: 'landing', owner: att.id, target: ow, idx: to, ok: true });
     // sisa pasukan melanjutkan serangan dari kepala pantai
     if (pool >= CFG.minCommit && att.alive) {
@@ -1164,61 +1166,227 @@ export class Sim {
 
   // ---------------------------------------------------------------- konektivitas ibu kota
   recompute(): void {
-    const { w, h, owner, queue, visited, feat } = this;
-    visited.fill(0);
-    // Jalur pelayaran aktif hanya bila kedua ujungnya masih milik pemiliknya.
-    this.seaLinks = this.seaLinks.filter((l) => owner[l.a] === l.owner && owner[l.b] === l.owner && this.players[l.owner]?.alive);
+    const { owner, visited } = this;
+    // Perbaiki jalur pelayaran lebih dulu: jangan biarkan satu sel pesisir yang direbut
+    // memutus seluruh pulau, dan jangan potong jalur penting hanya karena batas lunak.
+    this.repairSeaLinks();
+    this.compactSeaLinks();
     const adj = new Map<number, number[]>();
     for (const l of this.seaLinks) {
       (adj.get(l.a) ?? adj.set(l.a, []).get(l.a)!).push(l.b);
       (adj.get(l.b) ?? adj.set(l.b, []).get(l.b)!).push(l.a);
     }
-    for (let id = 1; id < this.players.length; id++) {
-      const p = this.players[id];
-      if (!p.alive) continue;
-      if (p.capital < 0 || owner[p.capital] !== id) this.relocateCapital(p);
-      p.linkedCells = 0;
-      p.linkedMines = 0;
-      if (p.capital < 0) continue;
-      let qh = 0;
-      let qt = 0;
-      queue[qt++] = p.capital;
-      visited[p.capital] = 1;
-      while (qh < qt) {
-        const c = queue[qh++];
-        p.linkedCells++;
-        if (feat[c] === F_MINE) p.linkedMines++;
-        const x = c % w;
-        const y = (c - x) / w;
-        if (x > 0 && owner[c - 1] === id && !visited[c - 1]) {
-          visited[c - 1] = 1;
-          queue[qt++] = c - 1;
-        }
-        if (x < w - 1 && owner[c + 1] === id && !visited[c + 1]) {
-          visited[c + 1] = 1;
-          queue[qt++] = c + 1;
-        }
-        if (y > 0 && owner[c - w] === id && !visited[c - w]) {
-          visited[c - w] = 1;
-          queue[qt++] = c - w;
-        }
-        if (y < h - 1 && owner[c + w] === id && !visited[c + w]) {
-          visited[c + w] = 1;
-          queue[qt++] = c + w;
-        }
-        const ex = adj.get(c);
-        if (ex) {
-          for (const d of ex) {
-            if (owner[d] === id && !visited[d]) {
-              visited[d] = 1;
-              queue[qt++] = d;
-            }
+    // Dua lintasan: bila ibu kota ternyata terkurung di kantong kecil, pindahkan dulu
+    // ke komponen terbesar lalu hitung ulang dari ibu kota yang baru.
+    let needFinal = false;
+    for (let pass = 0; pass < 2; pass++) {
+      visited.fill(0);
+      let relocated = false;
+      for (let id = 1; id < this.players.length; id++) {
+        const p = this.players[id];
+        if (!p.alive) continue;
+        if (p.capital < 0 || owner[p.capital] !== id) this.relocateCapital(p);
+        p.linkedCells = 0;
+        p.linkedMines = 0;
+        if (p.capital < 0) continue;
+        this.floodCapital(p, adj);
+        // Ibu kota yang masih hidup tetapi terkurung di kantong kecil tidak boleh
+        // membuat wilayah utama dianggap terputus, kehilangan pendapatan, lalu memberontak.
+        if (p.cells >= CFG.capitalSafeMin && p.linkedCells < p.cells * CFG.capitalSafeShare) {
+          if (this.relocateCapital(p, p.linkedCells)) {
+            relocated = true;
+            this.events.push({ k: 'capital-move', owner: p.id, idx: p.capital });
           }
         }
+      }
+      needFinal = relocated;
+      if (!relocated) break;
+    }
+    // Bila lintasan terakhir masih memindahkan ibu kota, pastikan `linked` dihitung
+    // dari ibu kota yang baru (bukan dari hasil banjir sebelum pemindahan).
+    if (needFinal) {
+      visited.fill(0);
+      for (let id = 1; id < this.players.length; id++) {
+        const p = this.players[id];
+        if (!p.alive) continue;
+        p.linkedCells = 0;
+        p.linkedMines = 0;
+        if (p.capital >= 0) this.floodCapital(p, adj);
       }
     }
     for (let c = 0; c < this.n; c++) this.linked[c] = owner[c] === 0 || visited[c] ? 1 : 0;
     this.countBuildings();
+  }
+
+  /** Hitung komponen wilayah yang tersambung ke ibu kota pemain. */
+  private floodCapital(p: Player, adj: Map<number, number[]>): void {
+    const { w, h, owner, queue, visited, feat } = this;
+    const id = p.id;
+    let qh = 0;
+    let qt = 0;
+    queue[qt++] = p.capital;
+    visited[p.capital] = 1;
+    while (qh < qt) {
+      const c = queue[qh++];
+      p.linkedCells++;
+      if (feat[c] === F_MINE) p.linkedMines++;
+      const x = c % w;
+      const y = (c - x) / w;
+      if (x > 0 && owner[c - 1] === id && !visited[c - 1]) {
+        visited[c - 1] = 1;
+        queue[qt++] = c - 1;
+      }
+      if (x < w - 1 && owner[c + 1] === id && !visited[c + 1]) {
+        visited[c + 1] = 1;
+        queue[qt++] = c + 1;
+      }
+      if (y > 0 && owner[c - w] === id && !visited[c - w]) {
+        visited[c - w] = 1;
+        queue[qt++] = c - w;
+      }
+      if (y < h - 1 && owner[c + w] === id && !visited[c + w]) {
+        visited[c + w] = 1;
+        queue[qt++] = c + w;
+      }
+      const ex = adj.get(c);
+      if (ex) {
+        for (const d of ex) {
+          if (owner[d] === id && !visited[d]) {
+            visited[d] = 1;
+            queue[qt++] = d;
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Pertahankan jalur pelayaran yang ujungnya masih dimiliki. Bila satu ujung baru saja
+   * direbut tetapi pemain masih punya pesisir lain di sisi itu, pindahkan ujung jalur
+   * ke pesisir terdekat. Ini mencegah wilayah seberang tiba-tiba terputus hanya karena
+   * satu sel pelabuhan jatuh ke musuh.
+   */
+  private repairSeaLinks(): void {
+    if (!this.seaLinks.length) return;
+    const { owner } = this;
+    const coastCache = new Map<number, number[]>();
+    const seen = new Set<string>();
+    const kept: SeaLink[] = [];
+    for (const l of this.seaLinks) {
+      const p = this.players[l.owner];
+      if (!p || !p.alive) continue;
+      let a = l.a;
+      let b = l.b;
+      const ownA = owner[a] === l.owner;
+      const ownB = owner[b] === l.owner;
+      if (!ownA && !ownB) continue;
+      if (ownA !== ownB) {
+        const live = ownA ? a : b;
+        const dead = ownA ? b : a;
+        const alt = this.findSeaAnchor(l.owner, dead, live, coastCache);
+        if (alt < 0) continue;
+        if (ownA) b = alt;
+        else a = alt;
+      }
+      if (a === b) continue;
+      const lo = a < b ? a : b;
+      const hi = a < b ? b : a;
+      const key = `${l.owner}:${lo}:${hi}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      kept.push({ owner: l.owner, a, b });
+    }
+    this.seaLinks = kept;
+  }
+
+  /**
+   * Pesisir milik `pid` di daratan yang sama dengan ujung `dead`, yang masih bisa
+   * dihubungkan lewat laut ke `live`. Bila daratan itu sudah hilang seluruhnya,
+   * tidak ada yang perlu disambung sehingga jalur memang boleh dibuang.
+   */
+  private findSeaAnchor(pid: number, dead: number, live: number, cache?: Map<number, number[]>): number {
+    const p = this.players[pid];
+    if (!p || !p.alive || live < 0 || live >= this.n || this.owner[live] !== pid) return -1;
+    const w = this.w;
+    const deadComp = this.landComp[dead];
+    const dx0 = dead % w;
+    const dy0 = Math.floor(dead / w);
+    const lx = live % w;
+    const ly = Math.floor(live / w);
+    const R2 = this.shipRange(p) ** 2;
+    let coasts = cache?.get(pid);
+    if (!coasts) {
+      coasts = this.ownedCoast(pid, true);
+      cache?.set(pid, coasts);
+    }
+    let best = -1;
+    let bestD = Infinity;
+    for (const c of coasts) {
+      if (c === live || this.owner[c] !== pid || this.landComp[c] !== deadComp) continue;
+      const dx = (c % w) - lx;
+      const dy = Math.floor(c / w) - ly;
+      if (dx * dx + dy * dy > R2) continue;
+      if (!this.seaLaneOk(c, live)) continue;
+      const ddx = (c % w) - dx0;
+      const ddy = Math.floor(c / w) - dy0;
+      const d = ddx * ddx + ddy * ddy;
+      if (d < bestD || (d === bestD && (best < 0 || c < best))) (bestD = d), (best = c);
+    }
+    return best;
+  }
+
+  /**
+   * Batas `seaLinkMax` bersifat lunak. Bila jumlah jalur melebihi target, buang hanya
+   * jalur yang redundan (masih ada jalan lain). Jalur yang benar-benar menghubungkan
+   * pulau tidak boleh dipotong, karena itu yang membuat wilayah mendadak terputus.
+   */
+  private compactSeaLinks(): void {
+    const counts = new Map<number, number>();
+    for (const l of this.seaLinks) counts.set(l.owner, (counts.get(l.owner) ?? 0) + 1);
+    for (const [ownerId, count] of counts) {
+      if (count <= CFG.seaLinkMax) continue;
+      const mine = this.seaLinks.filter((l) => l.owner === ownerId);
+      // Cukup satu lintasan: membuang jalur lain tidak membuat jalur yang tadinya
+      // penting menjadi redundan, jadi jalur yang sudah diperiksa tidak perlu dicek ulang.
+      let i = 0;
+      while (i < mine.length && mine.length > CFG.seaLinkMax) {
+        if (this.seaLinkRedundant(ownerId, mine[i], mine)) mine.splice(i, 1);
+        else i++;
+      }
+      this.seaLinks = [...this.seaLinks.filter((l) => l.owner !== ownerId), ...mine];
+    }
+  }
+
+  /** True bila `skip` tidak dibutuhkan untuk menyambung kedua ujungnya. */
+  private seaLinkRedundant(pid: number, skip: SeaLink, links: SeaLink[]): boolean {
+    const { w, h, owner, queue } = this;
+    const aOwned = owner[skip.a] === pid;
+    const bOwned = owner[skip.b] === pid;
+    if (!aOwned || !bOwned) return true;
+    const adj = new Map<number, number[]>();
+    for (const l of links) {
+      if (l === skip || l.owner !== pid) continue;
+      (adj.get(l.a) ?? adj.set(l.a, []).get(l.a)!).push(l.b);
+      (adj.get(l.b) ?? adj.set(l.b, []).get(l.b)!).push(l.a);
+    }
+    const seen = new Uint8Array(this.n);
+    let qh = 0;
+    let qt = 0;
+    queue[qt++] = skip.a;
+    seen[skip.a] = 1;
+    while (qh < qt) {
+      const c = queue[qh++];
+      if (c === skip.b) return true;
+      const x = c % w;
+      const y = (c - x) / w;
+      if (x > 0 && owner[c - 1] === pid && !seen[c - 1]) (seen[c - 1] = 1), (queue[qt++] = c - 1);
+      if (x < w - 1 && owner[c + 1] === pid && !seen[c + 1]) (seen[c + 1] = 1), (queue[qt++] = c + 1);
+      if (y > 0 && owner[c - w] === pid && !seen[c - w]) (seen[c - w] = 1), (queue[qt++] = c - w);
+      if (y < h - 1 && owner[c + w] === pid && !seen[c + w]) (seen[c + w] = 1), (queue[qt++] = c + w);
+      const ex = adj.get(c);
+      if (ex) for (const d of ex) if (owner[d] === pid && !seen[d]) (seen[d] = 1), (queue[qt++] = d);
+    }
+    return false;
   }
 
   /**
@@ -1227,13 +1395,13 @@ export class Sim {
    * Tanpa ini, ibu kota bisa mendarat di kantong kecil dan seluruh wilayah utama tiba-tiba
    * dianggap terputus.
    */
-  private relocateCapital(p: Player): void {
+  private relocateCapital(p: Player, minSize = 0): boolean {
     const { w, h, owner, feat } = this;
     let owned = 0;
     for (let c = 0; c < this.n; c++) if (owner[c] === p.id) owned++;
     if (owned === 0) {
       p.capital = -1;
-      return;
+      return false;
     }
 
     // Jalur pelayaran aktif milik pemain ini ikut dihitung sebagai sambungan.
@@ -1292,8 +1460,9 @@ export class Sim {
     }
     if (!bestComp.length) {
       p.capital = -1;
-      return;
+      return false;
     }
+    if (bestComp.length <= minSize) return false;
 
     // Di komponen terbesar, pilih sel kosong yang paling dekat pusat komponen.
     let sx = 0;
@@ -1323,11 +1492,12 @@ export class Sim {
     }
     if (pick < 0) {
       p.capital = -1;
-      return;
+      return false;
     }
     if (p.capital >= 0 && p.capital !== pick && feat[p.capital] === F_CAPITAL) feat[p.capital] = F_NONE;
     p.capital = pick;
     feat[pick] = F_CAPITAL;
+    return true;
   }
 
   /** Bersihkan fitur/bangunan pada sel yang akan dipakai sebagai ibu kota darurat. */
